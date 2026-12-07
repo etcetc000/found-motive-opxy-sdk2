@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "sdk": "1.3",
+  "kind": "synth",
+  "description": "Wooden choir of eight singers, bass to soprano. Each note goes to the singer whose range fits it; Fill adds more singers in other octaves.",
+  "identity": {
+    "engine": 130,
+    "page": 90
+  },
+  "presets": "presets"
+}

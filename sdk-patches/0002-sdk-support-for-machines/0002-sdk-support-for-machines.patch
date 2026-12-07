@@ -1,0 +1,1246 @@
+diff --git a/sdk/host/voice_preview.cpp.in b/sdk/host/voice_preview.cpp.in
+index b0c4c2ff..d199f792 100644
+--- a/sdk/host/voice_preview.cpp.in
++++ b/sdk/host/voice_preview.cpp.in
+@@ -29,6 +29,6 @@ void opxy_release(Voice* voice) { @RELEASE_CALLBACK@ }
+ void opxy_destroy(Voice* voice) { @NAMESPACE@::destroy(*voice, shared, owner(voice)); }
+ void opxy_preview_model(opxy::u32 model) { drum_model = model; }
+ void opxy_render(Voice* voice, opxy::i32* output, const opxy::i32* parameters, const opxy::u32* pitch) {
+-    @DRUM_SELECT@@AUDIO_CONTEXT@@NAMESPACE@::render(*voice, shared, owner(voice), output, parameters, pitch@AUDIO_ARGUMENT@);
++    @DRUM_SELECT@@AUDIO_CONTEXT@@NAMESPACE@::render(*voice, shared, owner(voice), output, parameters, pitch@PREVIEW_TRANSPORT@@AUDIO_ARGUMENT@);
+ }
+ @DRUM_KEYS@@AUDIO_EXPORTS@}
+diff --git a/sdk/include/opxy/build.hpp b/sdk/include/opxy/build.hpp
+new file mode 100644
+index 00000000..7a77db25
+--- /dev/null
++++ b/sdk/include/opxy/build.hpp
+@@ -0,0 +1,12 @@
++#pragma once
++
++// Which build is compiling a machine, for size choices that keep the same
++// output (kit 028). Machine sources test it in a plain if (gnu++11) instead of the
++// preprocessor; a table used only in the other branch is not emitted.
++namespace opxy {
++#if defined(__wasm__)
++constexpr bool preview_build = true;   // browser preview (WebAssembly, 512 KiB module budget)
++#else
++constexpr bool preview_build = false;  // device build and host tests
++#endif
++}
+diff --git a/sdk/include/opxy/sample_engine.hpp b/sdk/include/opxy/sample_engine.hpp
+index a8857681..6662ea1d 100644
+--- a/sdk/include/opxy/sample_engine.hpp
++++ b/sdk/include/opxy/sample_engine.hpp
+@@ -57,6 +57,7 @@ struct DrumPanel {
+     bool reverse;         // the direction the pad plays in
+     u32 level;            // Q31 scale of the pad's saved volume; 0x7fffffff leaves it unchanged
+     char shifted[2][16];  // two NUL-terminated Shift captions of at most 15 characters
++    char main[16];        // kit 025d: optional caption in the middle of the page without Shift, empty for none
+ };
+ 
+ // Frozen controls for a forward, one-pass lazy-chop audition. The source range
+diff --git a/sdk/include/opxy/sine_pass.hpp b/sdk/include/opxy/sine_pass.hpp
+new file mode 100644
+index 00000000..c3a28550
+--- /dev/null
++++ b/sdk/include/opxy/sine_pass.hpp
+@@ -0,0 +1,56 @@
++#pragma once
++// Kit 030: one quadrature sine-table pass over a block, two partials at once:
++// acc[i] += table[ph]*c + table[ph+quarter]*s, phase and both gains ramping.
++// On the Blackfin it is hand pipelined; elsewhere it is the plain loop.
++#include "q31.hpp"
++#include "types.hpp"
++#include "audio.hpp"
++
++namespace opxy {
++namespace sine_pass {
++static const unsigned shift = 20;     // table index = phase >> shift
++static const unsigned quarter = 1024; // entries in a quarter turn
++static_assert(shift == 20 && quarter == 1024, "the Blackfin loop hard-codes them");
++
++inline __attribute__((noinline)) void pair(i32* __restrict acc, const i32* table, u32 pa, u32 ia, i32 c, i32 dc,
++                                         i32 s, i32 ds) {
++#if defined(__bfin__)
++    // Kit 030: the same loop by hand, software pipelined. The next table index
++    // is moved into its pointer register three instructions before it is used,
++    // so the Blackfin's register-to-pointer stall is gone, and the sum stays in
++    // data registers. Same operations in the same order: bit-identical.
++    pa += ia;
++    const i32* p = table + (pa >> shift);
++    const i32* q = 0;
++    __asm__ volatile(
++        "LSETUP (1f, 2f) LC1 = %[n];\n"
++        "1: R3 = [%[p]];\n"
++        "R0 = [%[p] + 0x1000];\n"  // quarter * 4 bytes
++        "%[pa] = %[pa] + %[ia];\n"
++        "%[c] = %[c] + %[dc];\n"
++        "%[s] = %[s] + %[ds];\n"
++        "R3 = R3 * %[c] (T);\n"
++        "R0 = R0 * %[s] (T);\n"
++        "R3 = R3 + R0;\n"
++        "R0 = %[pa] >> 20;\n"  // shift
++        "%[q] = R0;\n"
++        "R0 = [%[acc]];\n"
++        "R0 = R0 + R3;\n"
++        "[%[acc]++] = R0;\n"
++        "2: %[p] = %[t] + (%[q] << 2);\n"
++        : [acc] "+a"(acc), [p] "+a"(p), [q] "+a"(q), [pa] "+d"(pa), [c] "+d"(c), [s] "+d"(s)
++        : [ia] "d"(ia), [dc] "d"(dc), [ds] "d"(ds), [t] "a"(table), [n] "a"(block_frames)
++        : "R0", "R3", "LC1", "LT1", "LB1", "ASTAT", "CC", "memory");
++#else
++    for (unsigned i = 0; i < block_frames; ++i) {
++        pa += ia;
++        c += dc;
++        s += ds;
++        const i32* const p = table + (pa >> shift);
++        acc[i] += q31::multiply(p[0], c) + q31::multiply(p[quarter], s);
++    }
++#endif
++}
++
++}  // namespace sine_pass
++}  // namespace opxy
+diff --git a/sdk/platform/opxy-1.2.1/drum_controls_stock.cpp b/sdk/platform/opxy-1.2.1/drum_controls_stock.cpp
+index 9bd9f619..9373e894 100644
+--- a/sdk/platform/opxy-1.2.1/drum_controls_stock.cpp
++++ b/sdk/platform/opxy-1.2.1/drum_controls_stock.cpp
+@@ -21,7 +21,7 @@ opxy::u32 sdk_sample_multi_press(const opxy::u32*, opxy::u32, opxy::u32) __asm__
+ opxy::u32 sdk_sample_alias(opxy::u32) __asm__("sdk_sample_alias");
+ opxy::u32 sdk_sample_edit(void*, opxy::u32, opxy::i32, opxy::u32) __asm__("sdk_sample_edit");
+ opxy::u32 sdk_sample_ui_engine(opxy::u32) __asm__("sdk_sample_ui_engine");
+-opxy::u32 sdk_sample_press_engine_owned(opxy::u32, opxy::u32) __asm__("sdk_sample_press_engine_owned");
++opxy::u32 sdk_sample_press_engine_owned(opxy::u32, opxy::u32, opxy::i32) __asm__("sdk_sample_press_engine_owned");
+ opxy::u32 sdk_sample_region_control(opxy::u32, opxy::u32, const opxy::u32*, opxy::u32) __asm__("sdk_sample_region_control");
+ opxy::u32 sdk_sample_page_turn(opxy::u32, opxy::u32, const opxy::u32*) __asm__("sdk_sample_page_turn");
+ opxy::u32 sdk_sample_page_shift() __asm__("sdk_sample_page_shift");
+@@ -32,6 +32,20 @@ opxy::u32 sdk_screen_sample_page() __asm__("sdk_screen_sample_page");
+ opxy::u32 sdk_sample_selected_engine() __asm__("sdk_sample_selected_engine");
+ opxy::u32 sdk_sample_live_pitch_kind(opxy::u32) __asm__("sdk_sample_live_pitch_kind");
+ opxy::u32 sdk_sample_key(opxy::u32, opxy::u32) __asm__("sdk_sample_key");
++void sdk_sample_drum_refresh(const void*, opxy::u32) __asm__("sdk_sample_drum_refresh");
++void sdk_sample_press_turned(opxy::u32) __asm__("sdk_sample_press_turned");
++void sdk_sample_drum_tick() __asm__("sdk_sample_drum_tick");
++// Kit 025g debug, read by machines for a marker: every press hook call
++// (count, last button, last latch value, Shift at that call, last track),
++// the calls accepted as a genuine press edge, and GUI frames.
++extern volatile opxy::u32 sdk_sample_press_count;
++extern volatile opxy::u32 sdk_sample_press_button;
++extern volatile opxy::i32 sdk_sample_press_latch;
++extern volatile opxy::u32 sdk_sample_press_shift;
++extern volatile opxy::u32 sdk_sample_press_track;
++extern volatile opxy::u32 sdk_sample_press_edges;
++extern volatile opxy::u32 sdk_sample_press_polled;
++extern volatile opxy::u32 sdk_sample_press_held;
+ opxy::u32 sdk_sample_slice_start(void*, opxy::u32, opxy::u32, opxy::u32, const void*) __asm__("sdk_sample_slice_start");
+ opxy::u32 sdk_sample_slice_stop(void*, opxy::u32, opxy::u32, opxy::u32) __asm__("sdk_sample_slice_stop");
+ opxy::u32 sdk_sample_slice_rate(opxy::u32, opxy::u32) __asm__("sdk_sample_slice_rate");
+@@ -377,9 +391,35 @@ u32 sdk_sample_live_pitch_kind(u32 id) {
+ 
+ // 8c0b2730 (through the stub in drum_page.s): an encoder press. button
+ // is the index minus six (4..7). With drum controls, main first/fourth and
+-// Shift second/third go to the machine. Presses on a page whose pad records
++// Shift second/third/fourth go to the machine (Shift fourth press since kit 006;
++// its turn stays stock volume; kit 025d: main second press too, which stock
++// leaves unused on this page).
++// Presses on a page whose pad records
+ // hold machine settings never enter stock's mode cycle.
+-u32 sdk_sample_press_engine_owned(u32 track, u32 button) {
++volatile u32 sdk_sample_press_count;
++volatile u32 sdk_sample_press_button;
++volatile i32 sdk_sample_press_latch;
++volatile u32 sdk_sample_press_shift;
++volatile u32 sdk_sample_press_track;
++volatile u32 sdk_sample_press_edges;
++namespace {
++// GUI frames (sdk_sample_drum_tick) and the frame of the last accepted press.
++u32 press_frames, press_last = 0xffff0000u;
++const u32 kPressDebounce = 8;  // about 130 ms
++}
++// Kit 025g: kit 025f hardware showed this hook being called with no input
++// and the plain K4 toggle never running. Every call is recorded raw for the
++// marker. Shift presses keep their kit 006 route. A plain press of buttons
++// 4..7 is accepted as a genuine edge only after kPressDebounce GUI frames
++// without another plain 4..7 call, so a stream of spontaneous calls cannot toggle.
++// An accepted plain press of 5 (K2) or 7 (K4) reaches the machine.
++u32 sdk_sample_press_engine_owned(u32 track, u32 button, i32 latch) {
++    const u32 now = press_frames;
++    const u32 quiet = now - press_last;
++    sdk_sample_press_count = sdk_sample_press_count + 1u;
++    sdk_sample_press_button = button;
++    sdk_sample_press_latch = latch;
++    sdk_sample_press_track = track;
+     if (track >= kTracks) return kNoEngine;
+     const u32 id = track_engine(track);
+     // A Shift press on a kit with a second Shift row switches the row
+@@ -390,15 +430,76 @@ u32 sdk_sample_press_engine_owned(u32 track, u32 button) {
+     if (own_controls(id)) return id;
+     if (!pad_settings(id)) return sdk_sample_alias(id);
+     const bool shifted = shift_held();
+-    if (drum_controls(id) && (shifted ? button == 5 || button == 6 : button == 4 || button == 7)) {
++    sdk_sample_press_shift = shifted ? 1u : 0u;
++    if (!pad_settings(id)) return sdk_sample_alias(id);
++    bool deliver = false;
++    // Kit 025g: Shift K1 (button 4) is delivered too, for the freeze toggle.
++    if (shifted) deliver = button >= 4 && button <= 7;
++    else if (button >= 4 && button <= 7 && quiet >= kPressDebounce) {
++        sdk_sample_press_edges = sdk_sample_press_edges + 1u;
++        // Kit 025g: plain K2 and K4 presses are polled in
++        // sdk_sample_drum_tick, so they are not delivered here as well.
++        deliver = button == 4;
++    }
++    if (!shifted && button >= 4 && button <= 7) press_last = now;
++    if (drum_controls(id) && deliver) {
+         const u32 key = stock<u32(u32)>(0x8d4d6c98)(track);
+         if (void* region = pad_region(track, key)) {
+             if (sdk_sample_edit(region, button + (shifted ? 8 : 4), 0, id)) publish(key);
++            // Kit 025f: show the new state without waiting for a stock repaint.
++            if (!shifted) sdk_sample_drum_refresh(region, 1);
+         }
+     }
+     return id;
+ }
+ 
++// Kit 025f: once per GUI frame, keep the main caption current (freeze
++// progress) for the selected pad while the drum page shows it.
++//
++// Kit 025g: hardware showed plain (no Shift) encoder presses never reach the
++// press hook on this page; only Shift presses do. Stock's held-key list
++// (encoder_held, keys 10..13) does see every press, so plain K2 and K4 are
++// polled here: a release after a plain press, with no turn of that encoder
++// while it was held, kPressDebounce frames after the last one, is one press.
++volatile u32 sdk_sample_press_polled;   // last polled encoder + 1, 0 = none
++volatile u32 sdk_sample_press_held;     // bit e: encoder e held this frame
++namespace {
++u32 poll_down, poll_turned, poll_shifted, poll_since[4];
++}
++void sdk_sample_press_turned(u32 encoder) { if (encoder < 4) poll_turned |= 1u << encoder; }
++
++void sdk_sample_drum_tick() {
++    ++press_frames;
++    const u32 track = byte(kSelectedTrack);
++    if (track >= kTracks || !drum_controls(track_engine(track))) { poll_down = 0; return; }
++    const u32 key = stock<u32(u32)>(0x8d4d6c98)(track);
++    void* region = pad_region(track, key);
++    const bool shift = shift_held();
++    u32 now = 0;
++    for (u32 e = 0; e < 4; ++e) if (encoder_held(e)) now |= 1u << e;
++    sdk_sample_press_held = now;
++    for (u32 e = 1; e < 4; e += 2) {
++        const u32 bit = 1u << e;
++        if ((now & bit) && !(poll_down & bit)) {
++            poll_since[e] = press_frames;
++            poll_turned &= ~bit;
++            if (shift) poll_shifted |= bit; else poll_shifted &= ~bit;
++        } else if (!(now & bit) && (poll_down & bit)) {
++            if (!(poll_shifted & bit) && !(poll_turned & bit) && !shift && region &&
++                press_frames - poll_since[e] >= 1u && press_frames - press_last >= kPressDebounce) {
++                press_last = press_frames;
++                sdk_sample_press_polled = e + 1u;
++                sdk_sample_press_edges = sdk_sample_press_edges + 1u;
++                if (sdk_sample_edit(region, e + 8u, 0, track_engine(track))) publish(key);
++                sdk_sample_drum_refresh(region, 1);
++            }
++        }
++        if (shift && (now & bit)) poll_shifted |= bit;
++    }
++    poll_down = now;
++    if (region) sdk_sample_drum_refresh(region, 0);
++}
++
+ // 8c0b1666: an encoder turn. Stock keeps trim, reverse and volume mutation
+ // and all publication; the machine receives its own controls. Shift encoders
+ // 2 and 3 (controls 5 and 6) edit the stock fade word, which holds the pad
+@@ -416,6 +517,7 @@ u32 sdk_sample_region_control(u32 key, u32 control, const u32* event, u32 fine)
+         // Keep the engine paired with the active track used for this region.
+         // The renderer's cached sample-page track can lag track navigation.
+         const u32 index = control | (encoder_held(control & 3) ? 16u : 0u);
++        if (index & 16u) sdk_sample_press_turned(control & 3);
+         if (sdk_sample_edit(region, index, static_cast<i32>(event[1]), id)) return publish(key);
+         return 0;
+     }
+diff --git a/sdk/platform/opxy-1.2.1/drum_display_stock.cpp b/sdk/platform/opxy-1.2.1/drum_display_stock.cpp
+index f019aa02..9f648303 100644
+--- a/sdk/platform/opxy-1.2.1/drum_display_stock.cpp
++++ b/sdk/platform/opxy-1.2.1/drum_display_stock.cpp
+@@ -13,6 +13,7 @@ int sdk_sample_drum_owned() __asm__("sdk_sample_drum_owned");
+ opxy::i32 sdk_sample_drum_fade_word(const void*) __asm__("sdk_sample_drum_fade_word");
+ opxy::u32 sdk_sample_drum_range(const opxy::i32*, void*, void*) __asm__("sdk_sample_drum_range");
+ void sdk_sample_drum_display(unsigned char*, const void*, opxy::u32, opxy::u32, opxy::u32) __asm__("sdk_sample_drum_display");
++void sdk_sample_drum_refresh(const void*, opxy::u32) __asm__("sdk_sample_drum_refresh");
+ }
+ 
+ namespace {
+@@ -27,14 +28,23 @@ bool is_text(Node* node) { return node && field(node, 0) == kTextVtable; }
+ i32 spacing(Node* node) { return static_cast<signed char>(node[156]); }
+ 
+ // Changes made to the last painted page, undone before its next repaint.
+-// Bounded to the reviewed page's six hidden nodes and two captions.
++// Bounded to the reviewed page's six hidden nodes, the pan row group and two
++// captions.
+ struct Visibility { Node* node; u32 shown; };
+ struct Caption { Node* node; u32 x, style, mode, spacing; };
+ Node* saved_page;
+-Visibility flags[8];
++Visibility flags[10];
+ u32 flag_count;
+ Caption captions[2];
+ u32 caption_count;
++// Kit 025f: the main (no-Shift) caption node of the last paint, the live
++// parameters it was painted with, and GUI frames since that paint or a press.
++// Stock repaints the drum page on its own events only, so a machine state
++// change (a press, a freeze render) is pushed into that caption directly.
++Node* main_node;
++i32 main_parameters[8];
++u32 main_age = 0xffffffffu;
++const u32 kMainWindow = 600;  // about 10 s of GUI frames
+ 
+ // Stock GUI vector: allocator, begin, end, capacity. Audio uses Q31; the
+ // GUI getter supplies the same eight live values as IEEE float words.
+@@ -42,7 +52,7 @@ struct Parameters { u32 allocator; const u32 *begin, *end, *capacity; };
+ static_assert(sizeof(Parameters) == 16, "Stock GUI parameter vector layout changed");
+ 
+ void visible(Node* node, u32 shown) {
+-    if (!node || flag_count >= 8) return;
++    if (!node || flag_count >= 10) return;
+     flags[flag_count++] = Visibility{node, node[92]};
+     node[92] = static_cast<unsigned char>(shown);
+ }
+@@ -75,6 +85,7 @@ void restore(Node* page) {
+         set_text(child(page, 108), "R");
+     }
+     saved_page = nullptr;
++    main_node = nullptr;
+     flag_count = caption_count = 0;
+ }
+ }
+@@ -139,7 +150,11 @@ void sdk_sample_drum_display(Node* page, const void* region, u32 third, u32 four
+         else owned = false;
+     }
+     stock<void(Node*, const void*, u32, u32, u32)>(0x8d534000)(page, painted, third, fourth, fifth);
+-    if (!owned || !region || !shift_held()) return;
++    if (!owned || !region) return;
++    const bool shift = shift_held();
++    // Kit 025d: without Shift the machine may show one caption in the middle
++    // of the page, on the same row and nodes the Shift captions use.
++    if (!shift && !view->main[0]) return;
+     Node* shifted = static_cast<Node*>(find_node(page, "shifted"));
+     if (!shifted || !is_text(child(page, 104)) || !is_text(child(page, 156))) return;
+     Node* group = child(page, 96);
+@@ -155,6 +170,39 @@ void sdk_sample_drum_display(Node* page, const void* region, u32 third, u32 four
+     visible(child(page, 108), 0);
+     visible(child(page, 148), 0);
+     visible(child(page, 152), 0);
++    if (!shift) {
++        // Kit 025e: stock 8d534000 sets the pan row group (page + 96), the
++        // second caption (page + 156) and page + 84 / + 292 visible only
++        // while Shift is held (it stores 8d51f184's Shift byte into each
++        // node's +92 flag). Without Shift the group stayed hidden, so a
++        // caption inside it was never drawn. Show the group itself.
++        visible(group, 1);
++        visible(child(page, 156), 0);
++        caption(child(page, 104), 240, view->main);
++        main_node = child(page, 104);
++        for (u32 i = 0; i < 8; ++i) main_parameters[i] = parameters[i];
++        main_age = 0;
++        return;
++    }
+     caption(child(page, 104), 180, view->shifted[0]);
+     caption(child(page, 156), 300, view->shifted[1]);
+ }
++
++// Kit 025f: rewrite the main caption from the machine's current panel, on
++// the GUI role, while the last paint showed it (no Shift) and for about 10 s
++// after that paint or a press. press = 1 restarts that window.
++void sdk_sample_drum_refresh(const void* region, u32 press) {
++    if (!main_node || !region || shift_held() || sdk_sample_drum_owned() != 1) return;
++    if (press) main_age = 0;
++    else if (main_age >= kMainWindow) return;
++    else ++main_age;
++    if (!press && (main_age & 7u)) return;
++    if (!is_text(main_node) || !main_node[92]) return;
++    u32 shadow[8];
++    const opxy::DrumPanel* view = sdk_sample_drum_view(region, shadow, main_parameters);
++    if (!view || !view->main[0]) return;
++    set_text(main_node, view->main);
++    while (stock<i32(u32, Node*, i32)>(0x8d5ffe74)(field(main_node, 100), main_node + 112, spacing(main_node)) > 110 &&
++           spacing(main_node) > -6)
++        main_node[156] = static_cast<unsigned char>(spacing(main_node) - 1);
++}
+diff --git a/sdk/platform/opxy-1.2.1/drum_page.s b/sdk/platform/opxy-1.2.1/drum_page.s
+index 0103b064..f53f754a 100644
+--- a/sdk/platform/opxy-1.2.1/drum_page.s
++++ b/sdk/platform/opxy-1.2.1/drum_page.s
+@@ -22,11 +22,16 @@ sdk_sample_multi_press_engine:
+ .size sdk_sample_multi_press_engine, .-sdk_sample_multi_press_engine
+ 
+ /* 8c0b2730 replaces a CALL with R0 = track; the caller keeps the button index
+- * minus six (4..7) in R5. Pass it as the second argument. */
++ * minus six (4..7) in R5. Pass it as the second argument. Kit 025g: P1 still
++ * points at the page's press latch (8c0b270e just stored the button, or -1
++ * for the same button again); pass its value as the third argument.
++ * Kit 029: 8c0b270e is the OS 1.2.1 store (8c0b326e in 1.2.0, ported by bytes); confirm that P1
++ * still holds the latch (docs/kit-029/HOOKS.md, hook H05). */
+ .global sdk_sample_press_engine
+ .type sdk_sample_press_engine, STT_FUNC
+ sdk_sample_press_engine:
+     R1 = R5;
++    R2 = [P1];
+     JUMP.L sdk_sample_press_engine_owned;
+ .size sdk_sample_press_engine, .-sdk_sample_press_engine
+ 
+diff --git a/sdk/platform/opxy-1.2.1/player_page.cpp.in b/sdk/platform/opxy-1.2.1/player_page.cpp.in
+index 7bda0acd..5f99e87d 100644
+--- a/sdk/platform/opxy-1.2.1/player_page.cpp.in
++++ b/sdk/platform/opxy-1.2.1/player_page.cpp.in
+@@ -23,7 +23,7 @@ const char* const Page::ids[@ID_COUNT@] = {
+ const char* const Page::titles[8] = {@TITLES@};
+ typedef opxy::screen::PlayerPage<Page> Renderer;
+ }
+-OPXY_SCREEN(Renderer, "@PREFIX@", "@NAME@.svg", @PAGE_LIMIT@, sizeof(Renderer::Object))
++OPXY_SCREEN(Renderer, "@PREFIX@", "@SCREEN@", @PAGE_LIMIT@, sizeof(Renderer::Object))
+ namespace {
+ const opxy::platform::Record page_record = {nullptr, nullptr, nullptr, nullptr, @PREFIX@_page_id, 0};
+ const opxy::platform::Screen page_screen = {
+diff --git a/sdk/platform/opxy-1.2.1/presets.cpp b/sdk/platform/opxy-1.2.1/presets.cpp
+index e7d293ed..46a5fc58 100644
+--- a/sdk/platform/opxy-1.2.1/presets.cpp
++++ b/sdk/platform/opxy-1.2.1/presets.cpp
+@@ -1,9 +1,25 @@
+-// Stock preset scan (db2, 8d4eed56): each preset's top-level "type" is read
+-// before the preset is listed, and a preset without one is never listed. A
+-// factory preset (content/presets) whose engine this build does not install,
+-// such as the default preset of a machine since removed, reads as typeless and
+-// so is hidden. User presets (/presets) stay listed: stock's cleanup deletes a
+-// user folder that lists no presets, so hiding them could delete them.
++// Ported to OS 1.2.0 from etcetc000's open-xy commit 42f62f9 ("Hide factory
++// presets whose engine the build does not install"), MIT licensed; on OS 1.2.1
++// (kit 029) it sits on etcetc000's own 1.2.1 port of the same hook.
++//
++// Stock preset scan (1.2.1: db2, 8d4eed56 calls the type reader 8d4eead6;
++// 1.2.0: 8d4eed56 and 8d4eead6): each
++// preset's top-level "type" is read before the preset is listed, and a preset
++// without one is never listed. A factory preset (content/presets) whose engine
++// this build does not install, such as the default preset of a machine since
++// removed, reads as typeless and so is hidden. The same holds for this kit's
++// own sound pack, content/dlc/foundxy/, whatever pass lists it. User presets
++// (/presets) stay listed: stock's cleanup deletes a user folder that lists no
++// presets, so hiding them could delete them.
++//
++// Kit 028, duplicates: with the FoundXY layout, a factory preset at
++// content/presets/<machine ID>/<file> of one of this build's own engines is hidden
++// when content/dlc/foundxy/presets/<machine ID>/<file> exists and reads as the same
++// engine. The check runs on the device at scan time through the same stock
++// reader, so with the classic layout (no pack copy) nothing is hidden, and a
++// pack that is missing or unreadable hides nothing. Stock engines, TE category
++// folders (whose folder name is not the preset's engine), TE packs and the
++// user's /presets are never touched.
+ #include "registration.hpp"
+ #include "stock.hpp"
+ 
+@@ -15,17 +31,94 @@ extern "C" {
+ void sdk_preset_type(StockString* type, const StockString* path, u32 flags) __asm__("sdk_preset_type");
+ // This build's machines and stock's engines (startup.cpp.in).
+ int sdk_engine_installed(const void* name) __asm__("sdk_engine_installed");
++int sdk_stock_engine_known(const void* name) __asm__("sdk_stock_engine_known");
+ }
+ 
+ namespace {
+-const u32 kFactoryPass = 1;  // the scan's flags: content/presets rather than /presets
++// The scan's flags: bit 0 is set by the boot pass over content/presets
++// (1.2.1: 8d4ef0f2 passes 1 with "content/presets"; the /fat32/presets pass at
++// 8d4ef146 passes 0. Kit 029: both sites, the hook and the reader are 0x2a0
++// higher than in 1.2.0, matched by bytes; docs/kit-029/HOOKS.md H06/H07).
++const u32 kFactoryPass = 1;
++
++const char* text_of(const StockString* s) {
++    return s->capacity >= 16 ? *reinterpret_cast<char* const*>(s->text) : s->text;
++}
++
++// 1 when the path lies inside this kit's pack. Bounded by the string's length.
++int in_pack(const StockString* path) {
++    static const char kPack[] = "content/dlc/foundxy/";
++    const u32 want = sizeof(kPack) - 1;
++    if (!path || path->length < want) return 0;
++    const char* text = text_of(path);
++    for (u32 start = 0; start + want <= path->length; ++start) {
++        u32 i = 0;
++        while (i < want && text[start + i] == kPack[i]) ++i;
++        if (i == want) return 1;
++    }
++    return 0;
++}
++
++// Index just past "content/presets/" in the path, or 0 when it is not there.
++u32 after_classic(const char* text, u32 length) {
++    static const char kClassic[] = "content/presets/";
++    const u32 want = sizeof(kClassic) - 1;
++    for (u32 start = 0; start + want <= length; ++start) {
++        u32 i = 0;
++        while (i < want && text[start + i] == kClassic[i]) ++i;
++        if (i == want) return start + want;
++    }
++    return 0;
++}
++
++// 1 when this factory preset is the classic copy of a preset the FoundXY pack
++// holds for the same engine (see the top of the file).
++int pack_has_copy(const StockString* type, const StockString* path) {
++    static char probe_text[256];
++    static const char kPackPresets[] = "content/dlc/foundxy/presets/";
++    if (!path || sdk_stock_engine_known(type)) return 0;
++    const char* text = text_of(path);
++    const char* name = text_of(type);
++    const u32 rest = after_classic(text, path->length);
++    if (!rest) return 0;
++    // Release 001: the pack twin sits at the same folder and file under the pack
++    // (content/dlc/foundxy/presets/<folder>/<file>) and must name the same type,
++    // so the folder needs no per-build table: it only has to be a folder.
++    u32 n = rest;
++    while (n < path->length && text[n] != '/') ++n;
++    if (n == rest || n >= path->length) return 0;
++    const u32 prefix = rest - 16u, tail = path->length - rest;
++    const u32 total = prefix + (sizeof(kPackPresets) - 1) + tail;
++    if (total + 1 > sizeof(probe_text)) return 0;
++    u32 at = 0;
++    for (u32 i = 0; i < prefix; ++i) probe_text[at++] = text[i];
++    for (u32 i = 0; i + 1 < sizeof(kPackPresets); ++i) probe_text[at++] = kPackPresets[i];
++    for (u32 i = 0; i < tail; ++i) probe_text[at++] = text[rest + i];
++    probe_text[at] = 0;
++    // A heap-form stock string over our own buffer; the reader takes it as const.
++    StockString probe = *path;
++    *reinterpret_cast<char**>(probe.text) = probe_text;
++    probe.length = at;
++    probe.capacity = sizeof(probe_text) - 1;
++    StockString copy = {};
++    copy.capacity = 15;
++    stock<void(StockString*, const StockString*)>(0x8d4eead6)(&copy, &probe);
++    // An engine ID is at most 15 characters, so a matching copy stays inline.
++    if (copy.capacity >= 16 || copy.length != type->length) return 0;
++    for (u32 i = 0; i < copy.length; ++i)
++        if (copy.text[i] != name[i]) return 0;
++    return 1;
++}
+ }
+ 
+ // Replaces the scan's call of read_preset_type(out, path) (8d4eead6); the
+ // flags are the scan's own, passed through in R2.
+ void sdk_preset_type(StockString* type, const StockString* path, u32 flags) {
+     stock<void(StockString*, const StockString*)>(0x8d4eead6)(type, path);
+-    if (!(flags & kFactoryPass) || !type->length || sdk_engine_installed(type)) return;
++    if (!type->length) return;
++    const int pack = in_pack(path);
++    if (!(flags & kFactoryPass) && !pack) return;
++    if (sdk_engine_installed(type) && (pack || !(flags & kFactoryPass) || !pack_has_copy(type, path))) return;
+     // Empty, keeping the capacity and any heap storage, which stock frees.
+     char* text = type->capacity >= 16 ? *reinterpret_cast<char**>(type->text) : type->text;
+     text[0] = 0;
+diff --git a/sdk/platform/opxy-1.2.1/sample_cache.cpp b/sdk/platform/opxy-1.2.1/sample_cache.cpp
+index 0458e2b9..a7a696ac 100644
+--- a/sdk/platform/opxy-1.2.1/sample_cache.cpp
++++ b/sdk/platform/opxy-1.2.1/sample_cache.cpp
+@@ -15,6 +15,25 @@ void sdk_sample_cache_keys_lock() __asm__("sdk_sample_cache_keys_lock");
+ void sdk_sample_cache_keys_unlock() __asm__("sdk_sample_cache_keys_unlock");
+ const void* sdk_sample_cache_sample_acquire(opxy::u32) __asm__("sdk_sample_cache_sample_acquire");
+ void sdk_sample_cache_sample_release(opxy::u32) __asm__("sdk_sample_cache_sample_release");
++// Kit 025: budget bytes the preparing machine still has, set before
++// analysis_words. Machines read it weakly (vocaltune/vocal.hpp).
++opxy::u32 sdk_sample_analysis_room_bytes = 0xffffffffu;
++// Kit 025c: a machine asks the file worker to revisit its published
++// analyses (for example to render again with new pad settings). The GUI sets
++// the flag; the worker calls the machine's hook, if linked, for every ready
++// entry, on the same worker that prepared them.
++// Machines reach these weakly by their C names (vocaltune/sample.cpp).
++void sdk_sample_cache_refresh();
++void sdk_sample_publish_barrier();
++void sdk_sample_drum_tick() __asm__("sdk_sample_drum_tick");  // kit 025f (drum_controls_stock.cpp)
++// Kit 025d: the kit 025c worker refresh hook is retired (it never ran on the
++// device, and the kit linker rejects an unresolved weak import).
++// Kit 025d: once per GUI frame (sdk_sample_gui_tick, the hook that already
++// drives the analysis progress overlay on the device), a machine may do a
++// small bounded piece of work on one ready analysis. Returns nonzero when it
++// used this frame. The kit 025c worker refresh never ran on the device: the
++// stock file worker only wakes for a load, so a press never reached it.
++opxy::u32 sdk_sample_analysis_gui(opxy::u32, const opxy::SampleView*, opxy::u32*, opxy::u32) __attribute__((weak));
+ }
+ 
+ namespace {
+@@ -70,6 +89,11 @@ static bool full_reported;
+ // State-4 refusals so far. One status reaches the GUI at a time, so a pass that
+ // refused a sample posts that again once later progress has replaced it.
+ static u32 refusals;
++static volatile u32 refresh_wanted;
++// Kit 025d: storage the GUI frame hook is writing, and storage a release
++// left for the worker to free once the GUI has let go of it.
++static u32* volatile gui_using;
++static u32* deferred_free;
+ 
+ bool contains(const u32* keys, u32 count, u32 key) {
+     for (u32 i = 0; i < count; ++i) if (keys[i] == key) return true;
+@@ -195,6 +219,12 @@ void prepare_for(const void* object, const SampleMachine& m) {
+     const opxy::SampleView sample = sample_view(object);
+     status(1, 0, true);
+     // The machine sizes its storage; bound it before converting to bytes.
++    // Kit 025: the machine can size its request to the room left in its
++    // budget (for example pitch words only when a freeze would not fit).
++    {
++        const u32 b = m.analysis_budget, u = used_bytes(m.engine());
++        sdk_sample_analysis_room_bytes = u < b ? b - u : 0;
++    }
+     const u32 words = sample.data ? m.analysis_words(&sample) : 0;
+     if (!words) {
+         failed(free_entry, object, m.engine(), 3);
+@@ -298,10 +328,32 @@ extern "C" u32 sdk_sample_cache_take_force_send() {
+     return result;
+ }
+ 
++// An out-of-line SSYNC for machine code, which may not use compiler
++// primitives: stores before the call complete before stores after it.
++extern "C" void sdk_sample_publish_barrier() { barrier(); }
++
++extern "C" void sdk_sample_cache_refresh() {
++    refresh_wanted = 1;
++    barrier();
++}
++
++// Kit 025c: on the worker, outside both stock mutexes. A ready entry's PCM
++// and storage stay alive here: release runs on this same worker.
++static void refresh_entries() {
++    if (!refresh_wanted) return;
++    refresh_wanted = 0;
++    barrier();
++}
++
+ extern "C" void sdk_sample_cache_prepare_keys() {
+     // The maintenance callback has returned, releasing both stock mutexes.
+     // Copy a complete committed desired-list transaction while holding +0,
+     // then release it before reference acquisition (+4) and any analysis.
++    refresh_entries();
++    if (deferred_free && gui_using != deferred_free) {
++        sdk_sample_cache_free(deferred_free);
++        deferred_free = nullptr;
++    }
+     sdk_sample_cache_keys_lock();
+     if (!keys_dirty) {
+         sdk_sample_cache_keys_unlock();
+@@ -356,7 +408,8 @@ extern "C" void sdk_sample_cache_release(const void* object) {
+         entry.storage = nullptr;
+         entry.bytes = 0;
+         if (storage) {
+-            sdk_sample_cache_free(storage);
++            if (gui_using == storage && !deferred_free) deferred_free = storage;
++            else sdk_sample_cache_free(storage);
+             freed = true;
+         }
+     }
+@@ -404,4 +457,23 @@ extern "C" void sdk_sample_gui_tick() {
+     const u32 generation = progress.generation;
+     barrier();
+     if (progress.sequence == sequence) sdk_sample_progress_update(state, percent, generation);
++    sdk_sample_drum_tick();
++    if (!sdk_sample_analysis_gui) return;
++    // Kit 025d: one bounded machine step per frame. The entry's storage is
++    // marked busy first, then its owner re-checked, so a concurrent release
++    // defers the free instead of freeing storage this step is writing.
++    static u32 next;
++    for (u32 n = 0; n < kEntries; ++n) {
++        Entry& entry = entries[(next + n) % kEntries];
++        if (!entry.owner || !entry.ready || !entry.storage) continue;
++        u32* storage = entry.storage;
++        gui_using = storage;
++        barrier();
++        if (!entry.owner || !entry.ready || entry.storage != storage) { gui_using = nullptr; continue; }
++        const opxy::SampleAnalysis analysis = entry.analysis;
++        const u32 used = sdk_sample_analysis_gui(entry.engine, &analysis.sample, storage, analysis.word_count);
++        barrier();
++        gui_using = nullptr;
++        if (used) { next = (next + n) % kEntries; return; }
++    }
+ }
+diff --git a/sdk/platform/opxy-1.2.1/sample_callbacks.cpp b/sdk/platform/opxy-1.2.1/sample_callbacks.cpp
+index 936093ba..fa7518a4 100644
+--- a/sdk/platform/opxy-1.2.1/sample_callbacks.cpp
++++ b/sdk/platform/opxy-1.2.1/sample_callbacks.cpp
+@@ -14,6 +14,10 @@ opxy::u32 sdk_sample_assignment(opxy::u32, opxy::u32, opxy::u32, const opxy::u32
+ using opxy::u32;
+ using opxy::i32;
+ using opxy::PadSettings;
++// Kit 025c: loaded frames of the pad the GUI is editing or painting, set
++// just before the machine's control or panel callback (GUI role only).
++extern "C" u32 sdk_sample_gui_frames;
++u32 sdk_sample_gui_frames;
+ using opxy::platform::SampleMachine;
+ 
+ namespace {
+@@ -50,6 +54,7 @@ extern "C" u32 sdk_sample_edit(void* raw, u32 index, i32 direction, u32 engine)
+         return 1;
+     }
+     PadSettings value = settings(m, raw);
++    sdk_sample_gui_frames = opxy::platform::pad_word(raw, 0);
+     const opxy::DrumControl event{index & 3, direction, (index & 8) != 0, (index & 4) != 0, held};
+     m->control(&value, &event);
+     opxy::platform::store_pad_settings(raw, value);
+@@ -62,11 +67,12 @@ extern "C" const opxy::DrumPanel* sdk_sample_drum_view(const void* raw, void* sh
+     const opxy::SampleRegion region = opxy::platform::sample_gui_region(raw);
+     current_panel.reverse = region.reverse;
+     current_panel.level = 0x7fffffff;
++    sdk_sample_gui_frames = opxy::platform::pad_word(raw, 0);
+     m->panel(settings(m, raw), &region, parameters, &current_panel);
+     // Saved pad pitch is at most an octave either way, as the voice plays it.
+     const i32 saved = region.pitch_cents;
+     current_panel.pitch_cents += saved < -1200 ? -1200 : saved > 1200 ? 1200 : saved;
+-    current_panel.shifted[0][15] = current_panel.shifted[1][15] = 0;
++    current_panel.shifted[0][15] = current_panel.shifted[1][15] = current_panel.main[15] = 0;
+     for (u32 i = 0; i < 8; ++i) static_cast<u32*>(shadow)[i] = static_cast<const u32*>(raw)[i];
+     using namespace opxy::platform::pad_record;
+     unsigned char* bytes = static_cast<unsigned char*>(shadow);
+diff --git a/sdk/platform/opxy-1.2.1/startup.cpp.in b/sdk/platform/opxy-1.2.1/startup.cpp.in
+index 8dd48d02..41bd0502 100644
+--- a/sdk/platform/opxy-1.2.1/startup.cpp.in
++++ b/sdk/platform/opxy-1.2.1/startup.cpp.in
+@@ -135,3 +135,4 @@ int sdk_engine_installed(const void* name) {
+         if (is_engine(record(i)) && record(i).name_matches(name)) return 1;
+     return 0;
+ }
++
+diff --git a/sdk/platform/opxy-1.2.1/voice.cpp.in b/sdk/platform/opxy-1.2.1/voice.cpp.in
+index c4e082c3..74bed2db 100644
+--- a/sdk/platform/opxy-1.2.1/voice.cpp.in
++++ b/sdk/platform/opxy-1.2.1/voice.cpp.in
+@@ -242,7 +242,7 @@ int @PREFIX@_render(void* self, opxy::i32* output, const opxy::i32* parameters)
+     // A note that lost its wait takes a voice once one is free.
+     if (handle->wants && !held(handle) && !pending(handle)) acquire(handle, now, false);
+     if (Slot* slot = held(handle)) {
+-@SWEEP_CONTROLS@@AUDIO_CONTEXT@        @NAMESPACE@::render(@VOICE_OF_HELD@, shared, slot->owner, output, controls, increments@AUDIO_ARGUMENT@);
++@SWEEP_CONTROLS@@AUDIO_CONTEXT@        @NAMESPACE@::render(@VOICE_OF_HELD@, shared, slot->owner, output, controls, increments@TRANSPORT@@AUDIO_ARGUMENT@);
+ @AUDIO_END@@IDLE_FOLLOW@        // A taken note's last block fades linearly to silence, as stock fades one.
+         if (slot->next) {
+             const opxy::i32 frames = static_cast<opxy::i32>(opxy::block_frames), step = 0x7fffffff / (frames - 1);
+diff --git a/tests/fixtures/numbers.json b/tests/fixtures/numbers.json
+index 39656136..a49c9d59 100644
+--- a/tests/fixtures/numbers.json
++++ b/tests/fixtures/numbers.json
+@@ -88,6 +88,12 @@
+      "layout": {"sampler": {"engine": 66, "page": 2}},
+      "machines": [["sampler", "sample", {"engine": 66, "page": 7}]],
+      "error": "now forks another stock sampler"},
++    {"name": "a player gets the type and page it asks for",
++     "machines": [["scalechord", "player", {"player": 7, "page": 85}]],
++     "numbers": {"scalechord": {"player": 7, "page": 85}}},
++    {"name": "a player page is not shared with a synth (SDK 0.0.3: requests by ID, lead first)",
++     "machines": [["scalechord", "player", {"player": 7, "page": 85}], ["lead", "synth", {"engine": 40, "page": 85}]],
++     "numbers": {"scalechord": {"player": 7, "page": 219}, "lead": {"engine": 40, "page": 85}}},
+     {"name": "an SDK 1.5 machine asks for no numbers and gets its preferred ones",
+      "machines": [["pluck", "synth", {"engine": null, "page": null}], ["pad", "synth", {"engine": null, "page": null}]],
+      "numbers": {"pad": {"engine": 98, "page": 248}, "pluck": {"engine": 68, "page": 254}}},
+diff --git a/tests/fixtures/presets.cpp b/tests/fixtures/presets.cpp
+index 5e285a02..1ce87ffb 100644
+--- a/tests/fixtures/presets.cpp
++++ b/tests/fixtures/presets.cpp
+@@ -11,8 +11,21 @@ static const char* next_type = "";
+ static char heap[64];
+ static int asked = 0;
+ 
++static const char* text(const StockString* s);
++// Kit 028: FoundXY pack files that exist, and the type each reads as.
++static const char* pack_file = "";
++static const char* pack_type = "";
++static int probes = 0;
++
+ // The stock reader: the preset's "type", inline below 16 characters, else on the heap.
+-static void read_type(StockString* out, const StockString*) {
++static int calls = 0;  // per scan: the first read is the scanned file, later ones are probes
++static void read_type(StockString* out, const StockString* path) {
++    const char* keep = next_type;
++    if (calls++) {
++        ++probes;
++        if (std::strcmp(text(path), pack_file)) { std::memset(out, 0, sizeof(*out)); out->capacity = 15; return; }
++        next_type = pack_type;
++    }
+     const unsigned length = static_cast<unsigned>(std::strlen(next_type));
+     std::memset(out, 0, sizeof(*out));
+     if (length < 16) {
+@@ -25,6 +38,7 @@ static void read_type(StockString* out, const StockString*) {
+         out->capacity = 63;
+     }
+     out->length = length;
++    next_type = keep;
+ }
+ 
+ static const char* text(const StockString* s) {
+@@ -37,7 +51,18 @@ static const char* text(const StockString* s) {
+ extern "C" int sdk_engine_installed(const void* name) {
+     ++asked;
+     const char* type = text(static_cast<const StockString*>(name));
+-    return !std::strcmp(type, "prism") || !std::strcmp(type, "karplus");
++    return !std::strcmp(type, "prism") || !std::strcmp(type, "karplus") || !std::strcmp(type, "fm choir");
++}
++
++extern "C" const char* sdk_engine_folder(const void* name) {
++    const char* type = text(static_cast<const StockString*>(name));
++    if (!std::strcmp(type, "karplus")) return "karplus";
++    if (!std::strcmp(type, "fm choir")) return "choir";  // kit 028b: a device name
++    return nullptr;
++}
++
++extern "C" int sdk_stock_engine_known(const void* name) {
++    return !std::strcmp(text(static_cast<const StockString*>(name)), "prism");
+ }
+ 
+ Address opxy::platform::host_stock_address(Address address) {
+@@ -49,9 +74,15 @@ static void check(bool ok, const char* what) {
+     if (!ok) { std::printf("FAIL %s\n", what); std::exit(1); }
+ }
+ 
+-static StockString scan(const char* type, u32 flags) {
++static StockString scan(const char* type, u32 flags, const char* where = "") {
+     next_type = type;
++    static char long_path[96];
+     StockString out, path = {};
++    const unsigned length = static_cast<unsigned>(std::strlen(where));
++    if (length < 16) { std::memcpy(path.text, where, length + 1); path.capacity = 15; }
++    else { std::memcpy(long_path, where, length + 1); char* p = long_path; std::memcpy(path.text, &p, sizeof(p)); path.capacity = 95; }
++    path.length = length;
++    calls = 0;
+     sdk_preset_type(&out, &path, flags);
+     return out;
+ }
+@@ -71,6 +102,44 @@ int main() {
+     s = scan("averyveryverylongname", 1);
+     check(s.length == 0 && heap[0] == 0 && s.capacity == 63 && text(&s) == heap,
+           "a hidden heap name keeps its storage for stock to free");
++    s = scan("fm2op", 0, "content/dlc/foundxy/presets/fm2op/bell.json");
++    check(s.length == 0, "a removed machine's preset in the FoundXY pack is hidden");
++    s = scan("karplus", 0, "content/dlc/foundxy/presets/karplus/pluck.json");
++    check(s.length == 7, "an installed machine's FoundXY preset stays listed");
++    asked = 0;
++    s = scan("fm2op", 0, "/fat32/presets/fm2op/mine.json");
++    check(s.length == 5 && !asked, "user presets with a long path are never hidden");
++    s = scan("fm2op", 0, "content/dlc/dc_nyc/presets/x/y.json");
++    check(s.length == 5, "another pack is left as stock lists it");
++    // Kit 028: classic duplicates of FoundXY pack presets.
++    pack_file = "content/dlc/foundxy/presets/karplus/pluck.json"; pack_type = "karplus";
++    s = scan("karplus", 1, "content/presets/karplus/pluck.json");
++    check(s.length == 0, "a classic copy of a FoundXY pack preset is hidden");
++    s = scan("karplus", 1, "/mnt/content/presets/karplus/pluck.json");
++    check(s.length == 7, "a classic copy whose pack path does not exist stays (prefix kept)");
++    s = scan("karplus", 1, "content/presets/karplus/other.json");
++    check(s.length == 7, "a classic preset without a pack copy stays listed");
++    pack_type = "fm2op";
++    s = scan("karplus", 1, "content/presets/karplus/pluck.json");
++    check(s.length == 7, "a pack copy of another engine does not hide the classic one");
++    // Release 001: no per-build folder table; a classic preset is hidden only when the pack holds
++    // the same folder and file with this build's own engine type, so a TE folder never matches
++    // (no pack folder carries a TE category name) and a stock engine's type is never hidden.
++    pack_file = "content/dlc/foundxy/presets/prism/a.json"; pack_type = "prism"; probes = 0;
++    s = scan("prism", 1, "content/presets/prism/a.json");
++    check(s.length == 5 && !probes, "a stock engine's preset is never probed or hidden");
++    pack_file = "content/dlc/foundxy/presets/karplus/pluck.json"; pack_type = "karplus"; probes = 0;
++    s = scan("karplus", 0, "/fat32/presets/karplus/pluck.json");
++    check(s.length == 7 && !probes, "user presets are never probed or hidden");
++    s = scan("karplus", 0, "content/dlc/foundxy/presets/karplus/pluck.json");
++    check(s.length == 7, "the pack's own copy stays listed");
++    // Kit 028b: a machine listed by a device name keeps its ID as the folder.
++    pack_file = "content/dlc/foundxy/presets/choir/default.json"; pack_type = "fm choir";
++    s = scan("fm choir", 1, "content/presets/choir/default.json");
++    check(s.length == 0, "a device-named machine's classic copy is hidden by its ID folder");
++    s = scan("fm choir", 1, "content/presets/fm choir/default.json");
++    check(s.length == 8, "a folder that is not the machine's ID is never hidden");
++    pack_file = ""; pack_type = "";
+     std::puts("presets ok");
+     return 0;
+ }
+diff --git a/tests/test_definitions.py b/tests/test_definitions.py
+index 8574df57..c5b253ed 100644
+--- a/tests/test_definitions.py
++++ b/tests/test_definitions.py
+@@ -283,7 +283,7 @@ class Definitions(unittest.TestCase):
+                  display='percent') for i in range(3)] + [self.absent('none')])
+         validate_definition(player, 'player')
+         with tempfile.TemporaryDirectory() as directory:
+-            machine = SimpleNamespace(kind='player', prefix='probeplayer', native_name='probeplayer', display='stock',
++            machine = SimpleNamespace(kind='player', prefix='probeplayer', native_name='probeplayer', screen_file='probeplayer.svg', display='stock',
+                                       identity=dict(player=6, page=90), definition=player)
+             text = generate_player_object(directory, machine).read_text(encoding='utf-8')
+         self.assertIn('{0, 0, 0, 1, 1, 1, 1, 1}, false, false}', text)
+@@ -424,7 +424,7 @@ class Definitions(unittest.TestCase):
+             definition = copy.deepcopy(fixture('probesynth').definition)
+             definition['resources']['display'] = display
+             validate_definition(definition, 'synth')
+-            m = SimpleNamespace(prefix='shape', native_name='shape', definition=definition)
++            m = SimpleNamespace(prefix='shape', native_name='shape', screen_file='shape.svg', definition=definition)
+             with self.subTest(display=display), tempfile.TemporaryDirectory() as directory:
+                 generate_display(directory, machine=SimpleNamespace(definition=definition, native_name='shape',
+                                                                     prefix='shape'))
+@@ -449,7 +449,7 @@ class Definitions(unittest.TestCase):
+         for kind, sdk, played, selected in (('drum', (1, 21), 'true', 'false'), ('drum', (1, 20), 'false', 'true'),
+                                             ('drum', (1, 17), 'false', 'true'), ('drum', (1, 8), 'false', 'true'),
+                                             ('synth', (1, 21), 'false', 'false'), ('sample', (1, 17), 'false', 'false')):
+-            m = SimpleNamespace(prefix='kit', native_name='kit', definition=definition, kind=kind, sdk=sdk)
++            m = SimpleNamespace(prefix='kit', native_name='kit', screen_file='kit.svg', definition=definition, kind=kind, sdk=sdk)
+             with self.subTest(kind=kind, sdk=sdk), tempfile.TemporaryDirectory() as directory:
+                 text = generate_screen(directory, m).read_text(encoding='utf-8')
+                 self.assertIn('static const bool played_pad = %s;' % played, text)
+diff --git a/tests/test_players.py b/tests/test_players.py
+index 65b604a2..9de8de23 100644
+--- a/tests/test_players.py
++++ b/tests/test_players.py
+@@ -186,6 +186,14 @@ class PlayerContracts(unittest.TestCase):
+         for i, entry in enumerate(vtable()):
+             self.assertEqual('0x' not in entry, i in {2, 3, 5, 6, 7, 10, 13})
+ 
++    def test_player_screen_filename_is_independent_of_device_name(self):
++        m = replace(self.machine, definition={**self.machine.definition, 'deviceName': 'fm chord'})
++        source = adapters.generate_player_object(self.root, m).read_text(encoding='utf-8')
++        self.assertIn('OPXY_SCREEN(Renderer, "probeplayer", "probeplayer.svg",', source)
++        self.assertNotIn('fm chord.svg', source)
++        self.assertNotIn('@SCREEN@', source)
++        self.assertEqual(json.loads(adapters.catalog_entry(m).lstrip(',\n '))['type'], 'fm chord')
++
+     def test_catalog_player_is_not_an_instrument(self):
+         profile = config()
+         catalog = (native.STOCK_CONTENT / 'op1_factory.json').read_bytes()
+diff --git a/tooling/adapters.py b/tooling/adapters.py
+index 61f3945b..df946439 100644
+--- a/tooling/adapters.py
++++ b/tooling/adapters.py
+@@ -90,7 +90,9 @@ def voice_values(definition):
+     return dict(NAMESPACE=definition['id'], VOICE_BYTES=resources['voiceBytes'],
+                 VOICE_ALIGNMENT=resources['voiceAlignment'], SHARED_BYTES=resources['sharedBytes'],
+                 PEAK=resources['outputPeakQ31'], CHANNELS=2 if resources.get('stereoOutput') else 1,
+-                RELEASE_CALLBACK=f"{definition['id']}::release(*voice, shared, owner(voice));" if resources.get('releaseCallback') else '')
++                RELEASE_CALLBACK=f"{definition['id']}::release(*voice, shared, owner(voice));" if resources.get('releaseCallback') else '',
++                # Kit 009: the browser preview has no song clock: a tempo-aware synth hears 120 BPM, stopped.
++                PREVIEW_TRANSPORT=', opxy::Transport{1200u, 0u, false}' if resources.get('transport') else '')
+ 
+ 
+ def idle_values(m, drum, idle, output_frames='opxy::block_frames', voice_of_held='slot->voice'):
+@@ -170,6 +172,10 @@ def generate_voice(directory, m, sweep=False, idle=False, memory=STANDARD):
+         '            for (opxy::i32 i = 0; i < frames; ++i) for (opxy::i32 channel = 0; channel < 2; ++channel)\n'
+         '                output[2 * i + channel] = opxy::q31::multiply(output[2 * i + channel], step * (frames - 1 - i));')
+     values.update(audio_voice_values(m))
++    values.pop('PREVIEW_TRANSPORT')
++    # Kit 009: a tempo-aware synth (resources.transport) reads the audio clock's
++    # transport once per block, as a tempo-aware effect does.
++    values['TRANSPORT'] = ', opxy::platform::audio_transport()' if m.definition['resources'].get('transport') else ''
+     if m.kind == 'drum':
+         values['MODEL_COUNT'] = m.definition['resources']['modelCount']
+         values['CHOKE'] = 'true' if m.definition['resources'].get('chokeSameKey', 0) else 'false'
+@@ -1032,7 +1038,7 @@ struct Machine {{
+ const char* const Machine::ids[{len(ids)}] = {{
+ {table}}};
+ }}
+-OPXY_SCREEN(opxy::screen::Drawing<Machine>, "{m.prefix}", "{m.native_name}.svg", {RELOCATED['PAGE_LIMIT']}, {screen_bytes(m)})
++OPXY_SCREEN(opxy::screen::Drawing<Machine>, "{m.prefix}", "{m.screen_file}", {RELOCATED['PAGE_LIMIT']}, {screen_bytes(m)})
+ '''
+     destination = Path(directory) / 'screen.cpp'
+     destination.write_text(source, encoding='utf-8', newline='\n')
+@@ -1606,6 +1612,25 @@ def catalog_defaults(definition):
+     return defaults + [0] * (8 - len(defaults))
+ 
+ 
++# Stock Maestro detent counts: encoder 1, 2, continuous, off/on. 0 is not reshaped.
++STOCK_ENCODER_STEPS = (64, 4, 0, 2)
++
++
++def player_knob_steps(m):
++    """Logical detent counts. 0 keeps the stock encoder."""
++    steps = []
++    parameters = m.definition['parameters']
++    for index, stock in enumerate(STOCK_ENCODER_STEPS):
++        count = 0
++        if index < len(parameters):
++            mapping = parameters[index]['mapping']
++            labels = mapping.get('labels') if mapping.get('kind') == 'enum' else None
++            if labels and stock and len(labels) != stock:
++                count = len(labels)
++        steps.append(count)
++    return steps
++
++
+ def catalog_entry(m):
+     """The stock catalog text inserted for a machine, in the reviewed byte layout. A machine
+     that takes over aux tracks has none: it is chosen there, never in tracks 1-8's engine list."""
+@@ -1638,7 +1663,7 @@ def generate_player_object(directory, m):
+         titles = [json.dumps(parameter['label'].lower()) for parameter in m.definition['parameters']]
+         titles += ['""'] * (8 - len(titles))
+         fields = dict(PAGED=values['PAGED'], TITLES=', '.join(titles), PAGE_LIMIT=RELOCATED['PAGE_LIMIT'], PREFIX=p,
+-                      NAMESPACE=m.definition['id'], NAME=m.native_name)
++                      NAMESPACE=m.definition['id'], NAME=m.native_name, SCREEN=m.screen_file)
+         if m.display == 'drawing':
+             # Its own drawn page (SDK 1.26): display.cpp in this unit, after player.cpp; from
+             # SDK 1.28 an extended display's frame, input and renderer (extended_retained.hpp).
+@@ -1755,6 +1780,8 @@ def preset_files(m):
+     presets = m.presets or {}
+     files = {} if 'default' in presets else {path: default_preset(m)}
+     for name, preset in presets.items():
+-        files[f'content/presets/{m.id}/{name}.json'] = preset
++        # Found Motive (kit 028b): typed by the device name, as the builder installs them
++        # (tooling.browser_kit.machine_entry), so the preset browser lists them under the machine.
++        files[f'content/presets/{m.id}/{name}.json'] = dict(preset, type=m.native_name)
+     return files
+ 
+diff --git a/tooling/browser_kit.py b/tooling/browser_kit.py
+index 6a8450b5..b24bae19 100644
+--- a/tooling/browser_kit.py
++++ b/tooling/browser_kit.py
+@@ -139,14 +139,16 @@ def machine_entry(m, profile, sources, output, preview_cxx):
+     # An aux machine is never an instrument, so it has no instrument presets (core.mjs presetPath).
+     presets = None if aux_presets else kit_presets(m)
+     if presets:
+-        entry['presets'] = presets
++        # Authored with the ID as the type; the device knows the machine by its
++        # stock name (its device name since kit 028b), so the kit carries that.
++        entry['presets'] = {k: dict(v, type=m.native_name) for k, v in presets.items()}
+     if m.icon:
+         entry['icon'] = m.icon
+     if m.display != 'stock':
+         entry['artwork'] = native.page_artwork(m).decode('utf-8')
+         if m.grayscale:
+             entry['grayscaleArtwork'] = read(m.root / m.grayscale).decode('utf-8')
+-        entry['asset'] = m.native_name + '.svg'
++        entry['asset'] = m.screen_file  # kit 028b: a deviceName may hold a space
+         # A whole-screen canvas: its display file has no stock header (core.mjs buildAssets).
+         if m.definition['resources'].get('display', {}).get('fullCanvas'):
+             entry['fullCanvas'] = 1
+@@ -240,7 +242,8 @@ def unit_sources(output, tools, compiler, profile, machines, objects):
+     return sources
+ 
+ 
+-def export(package, output, tools, preview_cxx='clang++', *, stock_catalog, personal=False, compiler=None):
++def export(package, output, tools, preview_cxx='clang++', *, stock_catalog, personal=False, compiler=None,
++           fixed_selection=False, unchecked=()):
+     profile, machines, definitions = native.configuration(native.package_collection(package))
+     refuse_adapter_capabilities(native.extensions_of(machines))
+     # A kit carries the reviewed profile; the builder derives its experimental memory itself.
+@@ -251,6 +254,11 @@ def export(package, output, tools, preview_cxx='clang++', *, stock_catalog, pers
+     owners, services = native.object_owners(machines, profile, runtime_members), native.object_services(machines, profile)
+     runtime_names = {native.runtime.object_name(member) for member in runtime_members}
+     kit_machines = [machine_entry(m, profile, sources, output, preview_cxx) for m in machines]
++    # A personal kit may start some of its machines unchecked (builder/core.mjs chosenByDefault).
++    require(set(unchecked) <= {m.id for m in machines}, 'Unchecked machines must be in the collection')
++    for entry in kit_machines:
++        if entry['id'] in unchecked:
++            entry['checked'] = False
+     # The native build's own objects, in its link order.
+     object_dir = output / 'objects'
+     object_dir.mkdir()
+@@ -379,6 +387,8 @@ def export(package, output, tools, preview_cxx='clang++', *, stock_catalog, pers
+     if moved:
+         kit['layoutObjects'] = moved
+     list_bundles(kit, personal)
++    if fixed_selection:
++        kit["fixedSelection"] = True
+     kit_path = output / 'kit.json'
+     kit_path.write_text(json.dumps(kit, separators=(',', ':')), encoding='utf-8')
+     # Reference validation exercises every subset against GNU ld. Failure leaves
+@@ -422,7 +432,7 @@ def write_builder(kit, output):
+     require(app.startswith(imports), 'Unexpected browser imports')
+     # Keep the public source as ES modules; inline a closed namespace for file://.
+     exports = ('requireThat decode64 sha256 equal readObject readLayout readSelection assignNumbers chosenByDefault moduleBytes heapBytes offersExpandedMemory memoryKit openKit linkKit readLdr '
+-               'patchFirmware recoverFirmware stepSettings extensionSelection sharedClaim claimLabel presetFiles artworkForGraphics selectArtwork graphicsForMachine buildAssets zipFiles sourceUrl sourceName '
++               'patchFirmware recoverFirmware stepSettings extensionSelection sharedClaim claimLabel presetFiles PACK_MANIFEST artworkForGraphics selectArtwork graphicsForMachine buildAssets zipFiles sourceUrl sourceName '
+                'KIT_KEYS kitWord kitKey kitModel kitGroup kitChoices kitSelectedKey kitMix kitHeader '
+                'MACHINE_KEYWORDS keywordsByUse browseMachines machineAuthor machineTitle machineLabel CPU_HIGH_PERCENT cpuWorstCase cpuHigh PRESET_NAME_LIMIT readPresets savePreset deletePreset presetMatches applyPreset').split()
+     bundled = 'const Graphics = (() => {\n' + read(ROOT / 'sdk/browser/graphics.mjs').decode(
+@@ -448,9 +458,9 @@ def write_builder(kit, output):
+     wizard_import = ("import * as Ferret from './ferret.mjs';\n"
+                      "import * as Mtp from './mtp.mjs';\n"
+                      "import * as Visuals from './visuals.mjs';\n"
+-                     "import {presetFiles, sha256} from './core.mjs';\n")
++                     "import {PACK_MANIFEST, presetFiles, sha256} from './core.mjs';\n")
+     require(wizard.startswith(wizard_import), 'Unexpected wizard imports')
+-    bundled += 'const Wizard = (() => {\nconst {presetFiles, sha256} = Core;\n' + wizard[len(wizard_import):].replace(
++    bundled += 'const Wizard = (() => {\nconst {PACK_MANIFEST, presetFiles, sha256} = Core;\n' + wizard[len(wizard_import):].replace(
+         'export ', '') + '\nreturn {createWizard};\n})();\n'
+     audition = read(ROOT / 'builder/audition.mjs').decode('utf-8')
+     audition_imports = ("import engineSource from '../sdk/browser/engine.mjs?raw';\n"
+@@ -532,6 +542,10 @@ def main(argv=None):
+                         help='stop the release checks at the first failing test module (sdk.py check --fail-fast)')
+     parser.add_argument('--personal', action='store_true',
+                         help='a kit for your own collection on any pinned host, without release verification')
++    parser.add_argument('--unchecked', default='',
++                        help='personal kit only: comma-separated machine IDs the builder starts unchecked')
++    parser.add_argument('--fixed-selection', action='store_true',
++                        help='personal kit only: offer just the all-machines selection, and verify only that one')
+     native.add_collection_arguments(parser)
+     args = parser.parse_args(argv)
+     if args.personal and args.reuse_check:
+@@ -552,6 +566,11 @@ def main(argv=None):
+         extension_origins(native.extensions_of(machines), args.personal)
+     except ValueError as error:
+         parser.exit(1, 'ERROR: ' + str(error) + '\n')
++    if args.fixed_selection and not args.personal:
++        parser.exit(1, 'ERROR: --fixed-selection needs --personal\n')
++    unchecked = tuple(filter(None, args.unchecked.split(',')))
++    if unchecked and not args.personal:
++        parser.exit(1, 'ERROR: --unchecked needs --personal\n')
+     out = fresh_output(args.out, args.overwrite, [args.stock_os, args.stock_content, args.toolchain, args.compiler,
+                                                   *(m.root for m in machines)])
+     try:
+@@ -570,7 +589,8 @@ def main(argv=None):
+                 status = error.code
+             require(status == 0, 'The release checks failed (above)')
+         export(package, out, tool_paths(args.toolchain), args.preview_cxx, compiler=Path(args.compiler),
+-               stock_catalog=read(Path(args.stock_content) / 'op1_factory.json'), personal=args.personal)
++               stock_catalog=read(Path(args.stock_content) / 'op1_factory.json'), personal=args.personal,
++               fixed_selection=args.fixed_selection, unchecked=unchecked)
+         # Validate firmware and content output against the independent Python writer.
+         subprocess.run([sys.executable, str(ROOT / 'tools/check_browser_firmware.py'), str(out),
+                         args.stock_os, args.stock_content], cwd=ROOT, check=True)
+diff --git a/tooling/cpu.py b/tooling/cpu.py
+index 0c7c1b8e..5be4b370 100644
+--- a/tooling/cpu.py
++++ b/tooling/cpu.py
+@@ -88,7 +88,7 @@ int main() {
+     volatile opxy::i32 sink = 0;
+     @NS@::initialize(voice, shared, 1);
+     std::printf("%.1f\n", worst_block([&] { @NS@::start(voice, shared, 1); }, [&](const opxy::i32* parameters, int b) {
+-        @NS@::render(voice, shared, 1, output, parameters, pitch@AUDIO_ARGUMENT@);
++        @NS@::render(voice, shared, 1, output, parameters, pitch@SYNTH_TRANSPORT@@AUDIO_ARGUMENT@);
+         sink = sink + output[b & (opxy::block_frames * @CHANNELS@ - 1)];
+     }));
+     return 0;
+@@ -236,7 +236,8 @@ def block_cost(m, host_cxx, scratch):
+               .replace('@DEFAULTS@', ', '.join(map(str, defaults)))
+               .replace('@WORDS@', '16' if shift else '8')
+               .replace('@BUFFER_STORAGE@', buffer_storage).replace('@BUFFER@', buffer_argument)
+-              .replace('@TRANSPORT@', transport_argument))
++              .replace('@TRANSPORT@', transport_argument)
++              .replace('@SYNTH_TRANSPORT@', ', opxy::Transport{1200u, 0u, true}' if m.definition['resources'].get('transport') else ''))
+     folder = Path(scratch) / ('cpu-' + m.id)
+     folder.mkdir(parents=True, exist_ok=True)
+     (folder / 'bench.cpp').write_text(source, encoding='utf-8')
+@@ -259,6 +260,8 @@ def summary(m, host_cxx, scratch):
+     try:
+         own = block_cost(m, host_cxx, scratch)
+         if own is None:
++            if m.kind == 'player':
++                return f'CPU: a player runs with the sequencer; keep press and release bounded ({GUIDE})'
+             if m.kind == 'drum':
+                 return f'CPU: drum model timing needs device measurement ({GUIDE})'
+             return f'CPU: not estimated for sample engines; keep render_sample light ({GUIDE})'
+diff --git a/tooling/definitions.py b/tooling/definitions.py
+index c1ab27ec..15e1cb9a 100644
+--- a/tooling/definitions.py
++++ b/tooling/definitions.py
+@@ -48,6 +48,20 @@ def stock_name(value):
+             'Machine name uses a reserved symbol prefix: ' + value)
+ 
+ 
++def device_name(value):
++    """Kit 028b: the engine or effect type the device lists, when it differs from the ID.
++
++    Stock lists a machine by its registered type string (stock has "z lowpass"),
++    so this is what shows on screen. It is lower case, words of letters and
++    digits joined by single spaces, at most 8 characters so it fits the list,
++    and never a stock type. Everything else (folder, symbols, namespace, screen
++    and preset folders, project companions) keeps the ID."""
++    require(isinstance(value, str) and re.fullmatch(r'[a-z][a-z0-9]*( [a-z0-9]+)*', value) and len(value) <= 8,
++            'Device names are lower-case words of letters and digits, single spaces, at most 8 characters')
++    require(value not in STOCK_TYPES and value not in ('svf', 'ladder', 'z lowpass'),
++            'Device name is a stock engine or effect type: ' + value)
++
++
+ def label(value):
+     require(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 _-]{0,63}', value),
+             'Labels must be short plain text')
+@@ -198,6 +212,8 @@ CONTROL_OPTIONS = ('unique', 'savedBytes', 'aux', 'sharedLfo')
+ AUX_TRACKS = (12,)
+ # The most a track control machine keeps with a project (opxy::control::saved_capacity).
+ SAVED_CAPACITY = 8192
++# Kit 009: transport 1 gives a synth's render the audio clock's tempo (SDK 1.3).
++SYNTH_OPTIONS = ('transport',)
+ DISPLAY_FORMATS = ('ratio', 'percent', 'bipolar', 'duration', 'semitones', 'enum', 'division')
+ # Every kind's parameters occupy the stock eight-word parameter vector in order.
+ # A synth's first four fill the four-control page; up to four more are alternates
+@@ -254,7 +270,7 @@ def paged(definition):
+ 
+ 
+ def validate_definition(value, kind):
+-    optional = tuple(k for k in ('press', 'hidePages', 'shift') if k in value)
++    optional = tuple(k for k in ('press', 'hidePages', 'shift', 'deviceName') if k in value)
+     keys(value, ('schema', 'id', 'name', 'parameters', 'presets', 'resources', *optional), 'definition')
+     require(type(value['schema']) is int and value['schema'] == 1, 'Unknown definition schema')
+     if kind == 'master': identifier(value['id'])
+@@ -265,9 +281,11 @@ def validate_definition(value, kind):
+         # checked where the build installs it (tooling.native.prepare_assets).
+         stock_content.check_identity(value['id'])
+     label(value['name'])
++    if 'deviceName' in value:
++        device_name(value['deviceName'])
+     resources = value['resources']
+     options = {'sample': SAMPLE_OPTIONS, 'effect': EFFECT_OPTIONS, 'drum': DRUM_OPTIONS,
+-               'synth': ('trackControl', 'stereoOutput', 'releaseCallback', 'trackStage'), 'player': ('display', *PLAYER_OPTIONS)}.get(kind, ())
++               'synth': ('trackControl', 'stereoOutput', 'releaseCallback', 'trackStage', *SYNTH_OPTIONS), 'player': ('display', *PLAYER_OPTIONS)}.get(kind, ())
+     if kind != 'master':
+         options = (*options, 'deviceIdentity', 'romFloat')
+     optional = tuple(k for k in options if isinstance(resources, dict) and k in resources)
+@@ -318,7 +336,7 @@ def validate_definition(value, kind):
+         require(4 <= size <= EFFECT_BUFFER_LIMIT and size % 4 == 0,
+                 'bufferBytes is whole words, at most %d: the per-send scratch memory stock gives an effect'
+                 % EFFECT_BUFFER_LIMIT)
+-    if kind == 'effect':
++    if kind in ('effect', 'synth'):
+         require(resources.get('transport', 0) in (0, 1), 'transport must be 0 or 1')
+         require(0 <= resources.get('busShift', 0) <= EFFECT_BUS_SHIFT, 'busShift is 0..%d bits' % EFFECT_BUS_SHIFT)
+         if 'tailFrames' in resources:
+diff --git a/tooling/machines.py b/tooling/machines.py
+index 697f16f7..467aafae 100644
+--- a/tooling/machines.py
++++ b/tooling/machines.py
+@@ -195,10 +195,16 @@ class Machine:
+         sampler, and its `page` is that screen's, as a synth's is."""
+         return SAMPLE_BASES['sampler'] if self.display != 'stock' else self.identity['page']
+ 
+-    # The stock name and the symbol prefix are the machine's name.
++    # The stock name is the type the device lists: the definition's deviceName
++    # when it has one (kit 028b), else the ID. The symbol prefix is always the ID.
+     @property
+     def native_name(self):
+-        return self.id
++        return self.definition.get('deviceName', self.id) if self.definition else self.id
++
++    # The machine's own screen file keeps the ID, so file names never hold a space.
++    @property
++    def screen_file(self):
++        return self.id + '.svg'
+ 
+     @property
+     def prefix(self):
+@@ -699,7 +705,10 @@ def machine_at(root, identity=None):
+     if 'bufferBytes' in definition['resources']:
+         require_sdk(version, (1, 2), 'An effect buffer (bufferBytes)')
+     if definition['resources'].get('transport'):
+-        require_sdk(version, (1, 2), "An effect's tempo (transport)")
++        if kind == 'synth':
++            require_sdk(version, (1, 3), "A synth's tempo (transport)")
++        else:
++            require_sdk(version, (1, 2), "An effect's tempo (transport)")
+     if definition['resources'].get('busShift'):
+         require_sdk(version, (1, 16), "An effect's bus shift (busShift)")
+     if 'tailFrames' in definition['resources']:
+@@ -1228,6 +1237,9 @@ def collection(entries=None, layout=None):
+     machines = [machine_at(e['path']) for e in entries]
+     identities = [m.id for m in machines]
+     require(len(set(identities)) == len(identities), 'Collection needs distinct machines')
++    listed = [m.native_name for m in machines]
++    require(len(set(listed)) == len(listed) and not (set(listed) - set(identities)) & set(identities),
++            'Collection needs distinct device names, none another machine\'s ID')
+     machines, _numbers = assign_numbers(machines, layout)
+     engines = [m.identity['engine'] for m in machines if 'engine' in m.identity]
+     effects = [m.identity['effect'] for m in machines if 'effect' in m.identity]
+diff --git a/tooling/native.py b/tooling/native.py
+index 3b39eeac..d2bceaf2 100644
+--- a/tooling/native.py
++++ b/tooling/native.py
+@@ -2277,7 +2277,7 @@ def prepare_assets(catalog, profile, machines):
+     owners = {}  # every file a machine or extension adds, by who adds it
+     for m in machines:
+         if m.display != 'stock':
+-            outputs[f'content/display/{m.native_name}.svg'] = screen.compose(
++            outputs[f'content/display/{m.screen_file}'] = screen.compose(
+                 page_artwork(m), full_canvas=bool(m.definition['resources'].get('display', {}).get('fullCanvas')),
+                 kit=m.kind == 'drum')
+         for path, preset in preset_files(m).items():

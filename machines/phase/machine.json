@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "sdk": "1.3",
+  "kind": "synth",
+  "description": "Mono phase-distortion oscillator. A centered bend is a sine. Drive moves the corner.",
+  "identity": {
+    "engine": 241,
+    "page": 87
+  },
+  "presets": "presets"
+}

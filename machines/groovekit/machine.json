@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "sdk": "1.3",
+  "kind": "synth",
+  "description": "Sampled acoustic kit (CC0 Virtuosity Drums). Pattern mode: each key loops a tempo-locked 2-bar groove with a fill. One-shot mode: one hit per key.",
+  "identity": {
+    "engine": 201,
+    "page": 95
+  },
+  "presets": "presets"
+}

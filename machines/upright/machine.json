@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "sdk": "1.3",
+  "kind": "synth",
+  "description": "Woody plucked upright bass. Play mode is chromatic with legato slides and grace notes; pattern mode plays a tempo-locked bass line per key in the chosen Key.",
+  "identity": {
+    "engine": 251,
+    "page": 93
+  },
+  "presets": "presets"
+}

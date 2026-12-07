@@ -1,0 +1,191 @@
+{
+  "machines": [
+    {
+      "id": "vocaltune",
+      "kind": "sample",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/vocaltune",
+      "keywords": [
+        "vocal"
+      ]
+    },
+    {
+      "id": "scalechord",
+      "kind": "player",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/scalechord",
+      "keywords": [
+        "chord"
+      ]
+    },
+    {
+      "id": "phase",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/phase",
+      "keywords": [
+        "experimental"
+      ]
+    },
+    {
+      "id": "tapechar",
+      "kind": "effect",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/tapechar",
+      "keywords": [
+        "lofi",
+        "modulation"
+      ]
+    },
+    {
+      "id": "tapelite",
+      "kind": "effect",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/tapelite",
+      "keywords": [
+        "delay",
+        "lofi"
+      ]
+    },
+    {
+      "id": "piano",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/piano",
+      "keywords": [
+        "physical"
+      ]
+    },
+    {
+      "id": "fmshaker",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/fmshaker",
+      "keywords": [
+        "percussion"
+      ]
+    },
+    {
+      "id": "cloudpad",
+      "kind": "sample",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/cloudpad",
+      "keywords": [
+        "granular"
+      ]
+    },
+    {
+      "id": "fmchoir",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/choir",
+      "keywords": [
+        "vocal",
+        "pad"
+      ]
+    },
+    {
+      "id": "upright",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/upright",
+      "keywords": [
+        "bass",
+        "physical"
+      ]
+    },
+    {
+      "id": "groovekit",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/groovekit",
+      "keywords": [
+        "percussion"
+      ]
+    },
+    {
+      "id": "guitar",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/guitar",
+      "keywords": [
+        "pluck",
+        "chord"
+      ]
+    },
+    {
+      "id": "electric",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/electric",
+      "keywords": [
+        "pluck",
+        "physical"
+      ]
+    },
+    {
+      "id": "loopview",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/loopview",
+      "keywords": [
+        "experimental"
+      ]
+    },
+    {
+      "id": "fmconductor",
+      "kind": "synth",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "machines/conductor",
+      "keywords": [
+        "lofi",
+        "experimental"
+      ]
+    }
+  ]
+}

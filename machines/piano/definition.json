@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "piano",
+  "name": "FM Piano",
+  "deviceName": "fm piano",
+  "parameters": [
+    {"id": "tone", "label": "Tone", "default": 0.5, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "decay", "label": "Decay", "default": 0.6, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "chorus", "label": "Chorus", "default": 0.3, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "level", "label": "Level", "default": 0.7, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"}
+  ],
+  "presets": {
+    "Grand": {"tone": 0.55, "decay": 0.65, "chorus": 0.3, "level": 0.7},
+    "Felt": {"tone": 0.1, "decay": 0.4, "chorus": 0.15, "level": 0.8},
+    "Honky": {"tone": 0.8, "decay": 0.55, "chorus": 1, "level": 0.6}
+  },
+  "resources": {
+    "voiceBytes": 120,
+    "voiceAlignment": 4,
+    "voiceCapacity": 8,
+    "sharedBytes": 0,
+    "outputPeakQ31": 1913400192,
+    "display": {"stateBytes": 136, "stateAlignment": 4, "paths": 4, "points": 32, "nodes": 12, "texts": 0, "palette": 6}
+  }
+}

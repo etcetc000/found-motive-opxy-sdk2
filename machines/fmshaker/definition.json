@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "fmshaker",
+  "name": "FM Shakr",
+  "deviceName": "fm shakr",
+  "press": "page",
+  "parameters": [
+    {"id": "tone", "label": "Tone", "default": 0.5, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "swing", "label": "Swing", "default": 0, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "human", "label": "Human", "default": 0.4, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "vary", "label": "Vary", "default": 0.4, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "material", "label": "Material", "default": 0, "control": 0, "mapping": {"kind": "enum", "labels": ["egg", "tube", "soft", "cabasa", "seeds"]}, "display": "enum"},
+    {"id": "grain", "label": "Grain", "default": 0.5, "control": 1, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "stroke", "label": "Stroke", "default": 0.6, "control": 2, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "level", "label": "Level", "default": 0.75, "control": 3, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"}
+  ],
+  "presets": {},
+  "resources": {
+    "voiceBytes": 132,
+    "voiceAlignment": 4,
+    "voiceCapacity": 8,
+    "sharedBytes": 0,
+    "outputPeakQ31": 1913400192,
+    "transport": 1,
+    "display": {"stateBytes": 72, "stateAlignment": 4, "paths": 1, "points": 24, "nodes": 9, "texts": 0, "palette": 4}
+  }
+}

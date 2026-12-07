@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "sdk": "1.2",
+  "kind": "effect",
+  "description": "Tempo-synced rhythmic tape latch: repeats the last step of the send in patterns, like the OP-XY tape repeat.",
+  "identity": {
+    "effect": 21,
+    "page": 21
+  },
+  "dryParameter": "dry"
+}

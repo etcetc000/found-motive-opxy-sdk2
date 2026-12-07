@@ -1,0 +1,63 @@
+#include <cstring>
+#include "../display.cpp"
+#include <cstdio>
+
+// The string rests straight, swings on a note and settles, the pattern lamp
+// follows Mode, a held pattern keeps it moving, every extreme stays in bounds
+// and reduced motion holds still.
+static int fail(const char* m) { std::printf("FAIL %s\n", m); return 1; }
+static opxy::i32 bow(const upright::Frame& f) { return f.paths[1].points[3].x; }
+int main() {
+    upright::DisplayState state{};
+    upright::Frame frame{};
+    opxy::draw::Input input{};
+    input.elapsed = 20;
+    upright::display_reset(state);
+    upright::display(state, input, frame);
+    if (!opxy::draw::valid(frame)) return fail("rest frame");
+    if (bow(frame) != 0) return fail("rest straight");
+    input.note_serial = 1;
+    opxy::i32 lo = 1 << 30, hi = -(1 << 30);
+    for (int i = 0; i < 30; ++i) {
+        upright::display(state, input, frame);
+        if (!opxy::draw::valid(frame)) return fail("plucked frame");
+        if (bow(frame) < lo) lo = bow(frame);
+        if (bow(frame) > hi) hi = bow(frame);
+    }
+    if (hi - lo < 8 * opxy::draw::unit) return fail("string swings");
+    for (int i = 0; i < 200; ++i) upright::display(state, input, frame);
+    if (state.energy || bow(frame) != 0) return fail("settles");
+    const opxy::u32 lamp_off = frame.nodes[2].paint;
+    input.slots[4] = 2147483647;
+    input.held_notes = 1;
+    upright::display(state, input, frame);
+    if (frame.nodes[2].paint == lamp_off) return fail("pattern lamp");
+    // Page 2 header names Mode and Key (kit 014): minor + A shows "minor" / "Am".
+    input.shown[0] = 4; input.shown[1] = 5; input.shown[2] = 6; input.shown[3] = 7;
+    input.slots[5] = opxy::i32(9.5 / 12.0 * 2147483648.0);
+    upright::display(state, input, frame);
+    if (std::strcmp(frame.header[0], "minor") || std::strcmp(frame.header[1], "Am") || frame.header[2][0]) return fail("key header");
+    input.slots[4] = opxy::i32(1.5 / 3.0 * 2147483648.0); input.slots[5] = opxy::i32(1.5 / 12.0 * 2147483648.0);
+    upright::display(state, input, frame);
+    if (std::strcmp(frame.header[0], "major") || std::strcmp(frame.header[1], "Db")) return fail("major header");
+    input.shown[0] = 0; input.shown[1] = 1; input.slots[4] = 2147483647;
+    upright::display(state, input, frame);
+    if (frame.header[0][0] || frame.header[1][0]) return fail("page 1 header empty");
+    for (int i = 0; i < 200; ++i) upright::display(state, input, frame);
+    if (!state.energy) return fail("pattern keeps moving");
+    for (int k = 0; k < 64; ++k) {
+        for (int j = 0; j < 8; ++j) input.slots[j] = (k >> (j % 6) & 1) ? 2147483647 : 0;
+        input.held_notes = k & 1;
+        input.note_serial += k & 4 ? 1 : 0;
+        input.elapsed = (k & 2) ? 102 : 1;
+        upright::display(state, input, frame);
+        if (!opxy::draw::valid(frame)) return fail("extreme frame");
+    }
+    input.reduced_motion = 1; input.note_serial += 1; input.elapsed = 20;
+    upright::display(state, input, frame);
+    const opxy::i32 b = bow(frame);
+    upright::display(state, input, frame);
+    if (bow(frame) != b || b != 0 || !opxy::draw::valid(frame)) return fail("reduced motion");
+    std::printf("upright screen ok (string swing %d px)\n", (hi - lo) >> 10);
+    return 0;
+}

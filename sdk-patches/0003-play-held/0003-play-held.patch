@@ -1,0 +1,76 @@
+diff --git a/sdk/include/opxy/track_control.hpp b/sdk/include/opxy/track_control.hpp
+index 3083ee16..20de9d5a 100644
+--- a/sdk/include/opxy/track_control.hpp
++++ b/sdk/include/opxy/track_control.hpp
+@@ -157,6 +157,20 @@ inline bool store(Overlay& overlay, u32 track, u32 index, i32 value) {
+     return true;
+ }
+ 
++// Found Motive patch (kit 056), opt in: play_held starts the note as a key held
++// on the keyboard (no stock gate), so a synth engine sustains it for its whole
++// length_us instead of stock's short preview gate; the SDK still ends it at its
++// length, as with play. play is unchanged.
++const u32 note_held = 1;
++inline void play_held(Overlay& overlay, u32 track, u32 pitch, u32 velocity, u32 length_us) {
++    if (overlay.note_count >= note_capacity) return;
++    Note& note = overlay.notes[overlay.note_count++];
++    note.track = static_cast<u8>(track < 256 ? track : 255);
++    note.pitch = static_cast<u8>(pitch < 256 ? pitch : 255);
++    note.velocity = static_cast<u8>(velocity < 256 ? velocity : 255);
++    note.reserved = static_cast<u8>(note_held);
++    note.length_us = length_us;
++}
+ inline void play(Overlay& overlay, u32 track, u32 pitch, u32 velocity, u32 length_us) {
+     if (overlay.note_count >= note_capacity) return;
+     Note& note = overlay.notes[overlay.note_count++];
+diff --git a/sdk/platform/opxy-1.2.1/track_control.cpp b/sdk/platform/opxy-1.2.1/track_control.cpp
+index 1178e20d..4c5fdad2 100644
+--- a/sdk/platform/opxy-1.2.1/track_control.cpp
++++ b/sdk/platform/opxy-1.2.1/track_control.cpp
+@@ -233,8 +233,20 @@ void merge(u32 host) {
+     }
+ }
+ 
+-void note_on(u32 track, u32 pitch, u32 velocity) {
++// Found Motive patch (kit 056): a note asked for with play_held (Note::reserved
++// note_held) starts as kit 038/041 did, as a key held on the keyboard: gate -1:-1,
++// which never runs out, the live key flag 0x20 (without the record flag 0x01) and
++// source 0x2a, an id no stock path uses; only release() ends it. Every other note
++// is started exactly as before.
++const u32 kHeldSource = 0x2a, kHeldGate = 0xffffffffu, kHeldKey = 0x20;
++void note_on(u32 track, u32 pitch, u32 velocity, bool hold) {
+     const __UINT64_TYPE__ now = stock<__UINT64_TYPE__(u32)>(0x8d59357c)(kController);
++    if (hold) {
++        stock<void(u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, const void*)>(0x8d595738)(
++            kController, track, pitch, kHeldGate, kHeldGate, velocity, 0, kHeldSource, static_cast<u32>(now),
++            static_cast<u32>(now >> 32), kHeldKey, nullptr);
++        return;
++    }
+     stock<void(u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, u32, const void*)>(0x8d595738)(
+         kController, track, pitch, 0xf0, 0, velocity, 0, kNoteSource, static_cast<u32>(now),
+         static_cast<u32>(now >> 32), 0, nullptr);
+@@ -242,7 +254,7 @@ void note_on(u32 track, u32 pitch, u32 velocity) {
+ // Ends held note `i`; the last held note takes its place.
+ void release(u32 i) {
+     stock<void(u32, u32, u32, u32, u32, const void*)>(0x8d595420)(kController, held[i].track, held[i].pitch,
+-                                                                  kNoteSource, 0, nullptr);
++                                                                  held[i].reserved ? kHeldSource : kNoteSource, 0, nullptr);
+     held[i] = held[--held_count];
+ }
+ void release_host(u32 host) {
+@@ -270,12 +282,13 @@ void play_notes(u32 host) {
+             }
+         }
+         if (held_count >= control::held_capacity || byte(kNoteTableCount) >= kNoteTableLimit) continue;
+-        note_on(note.track, note.pitch, note.velocity);
++        const bool hold = note.reserved == control::note_held;
++        note_on(note.track, note.pitch, note.velocity, hold);
+         Held& h = held[held_count++];
+         h.track = note.track;
+         h.pitch = note.pitch;
+         h.host = static_cast<u8>(host);
+-        h.reserved = 0;
++        h.reserved = hold ? 1 : 0;
+         h.remaining_us = note.length_us < control::longest_note_us ? note.length_us : control::longest_note_us;
+     }
+ }

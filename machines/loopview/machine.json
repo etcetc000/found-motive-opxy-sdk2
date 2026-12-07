@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "sdk": "1.38",
+  "kind": "synth",
+  "title": "Looper Screen",
+  "description": "Found Motive Looper screen: one animated ring per Aux 5 loop, E1-E4 press and turn for loops. Makes no sound. Needs the Looper extension."
+}

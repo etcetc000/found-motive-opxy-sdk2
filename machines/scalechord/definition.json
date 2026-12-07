@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "id": "scalechord",
+  "name": "FM Chord",
+  "deviceName": "fm chord",
+  "parameters": [
+    {
+      "id": "key",
+      "label": "Key",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": ["C", "C sharp", "D", "D sharp", "E", "F", "F sharp", "G", "G sharp", "A", "A sharp", "B"]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "mode",
+      "label": "Mode",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": ["scale", "chord", "off"]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "scale",
+      "label": "Scale",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "major",
+          "minor",
+          "dorian",
+          "mixolydian",
+          "harmonic minor",
+          "pentatonic maj",
+          "pentatonic min"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "variation",
+      "label": "Var",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": ["triad", "drop", "7th", "sus2", "sus4", "low 3rd", "add9"]
+      },
+      "display": "enum"
+    }
+  ],
+  "presets": {},
+  "resources": {}
+}

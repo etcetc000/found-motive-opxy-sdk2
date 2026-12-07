@@ -1,0 +1,33 @@
+# Build outputs and caches
+build/
+dist/
+out/
+local/
+*.o
+*.obj
+*.elf
+*.a
+*.wasm
+__pycache__/
+*.pyc
+preview-*/
+.DS_Store
+
+# Firmware and private inputs must never be committed
+*.ldr
+*.bin
+*.xz
+*.zip
+os.ldr
+bootloader.ldr
+
+# Audio recordings
+*.wav
+*.aif
+*.aiff
+*.mp3
+*.flac
+*.ogg
+
+# Logs
+*.log

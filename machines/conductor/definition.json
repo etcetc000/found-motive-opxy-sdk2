@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "id": "conductor",
+  "name": "Conductor",
+  "parameters": [
+    {
+      "id": "key",
+      "label": "Key",
+      "default": 0.0385,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "auto",
+          "C",
+          "Db",
+          "D",
+          "Eb",
+          "E",
+          "F",
+          "Gb",
+          "G",
+          "Ab",
+          "A",
+          "Bb",
+          "B"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "mood",
+      "label": "Mood",
+      "default": 0.125,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "auto",
+          "warm",
+          "sad",
+          "dreamy"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "energy",
+      "label": "Energy",
+      "default": 0.5,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "swing",
+      "label": "Swing",
+      "default": 0.28,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "length",
+      "label": "Length",
+      "control": 0,
+      "default": 0.25,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "short",
+          "mid"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "melody",
+      "label": "Melody",
+      "control": 1,
+      "default": 0.6,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "drums",
+      "label": "Drums",
+      "control": 2,
+      "default": 0.5,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "lazy",
+      "label": "Lazy",
+      "control": 3,
+      "default": 0.45,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    }
+  ],
+  "presets": {
+    "Lofi": {
+      "key": 0.0385,
+      "mood": 0.125,
+      "energy": 0.5,
+      "swing": 0.28,
+      "length": 0.25,
+      "melody": 0.6,
+      "drums": 0.5,
+      "lazy": 0.45
+    },
+    "Rain": {
+      "key": 0.0385,
+      "mood": 0.625,
+      "energy": 0.3,
+      "swing": 0.36,
+      "length": 0.75,
+      "melody": 0.45,
+      "drums": 0.4,
+      "lazy": 0.6
+    }
+  },
+  "resources": {
+    "voiceBytes": 4,
+    "voiceAlignment": 4,
+    "voiceCapacity": 1,
+    "sharedBytes": 0,
+    "outputPeakQ31": 1073741824,
+    "display": {
+      "stateBytes": 36,
+      "stateAlignment": 4,
+      "paths": 0,
+      "points": 0,
+      "nodes": 234,
+      "texts": 32,
+      "palette": 16
+    },
+    "trackControl": {
+      "stateBytes": 1968,
+      "stateAlignment": 4,
+      "unique": true,
+      "aux": [
+        12
+      ],
+      "savedBytes": 188
+    }
+  },
+  "press": "page"
+}

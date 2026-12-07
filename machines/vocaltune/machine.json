@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "sdk": "1.2",
+  "kind": "sample",
+  "description": "Vocal sampler: scale snap, retune feel, formant shift, and up to two in-key backing voices.",
+  "identity": {
+    "engine": 96,
+    "page": 7
+  },
+  "presetDefaults": {
+    "amp": {
+      "attack": 0,
+      "decay": 0,
+      "sustain": 32767,
+      "release": 20000
+    }
+  }
+}

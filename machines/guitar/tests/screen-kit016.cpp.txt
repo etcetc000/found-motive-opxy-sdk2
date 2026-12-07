@@ -1,0 +1,68 @@
+#include <cstring>
+#include "../display.cpp"
+#include <cstdio>
+
+// The strings rest still, open on a strum and settle, the lamp follows a held
+// chord, page 1 headers name Key, Mode and Pattern, Touch names Finger or Pick, every extreme stays in
+// bounds and reduced motion holds still.
+static int fail(const char* m) { std::printf("FAIL %s\n", m); return 1; }
+static opxy::i32 bow(const guitar::Frame& f) { return f.paths[1].points[15 - 3].y - 4 * opxy::draw::unit; }
+static opxy::i32 slot(double v) { return opxy::i32(v * 2147483648.0); }
+int main() {
+    guitar::DisplayState state{};
+    guitar::Frame frame{};
+    opxy::draw::Input input{};
+    input.elapsed = 20;
+    guitar::display_reset(state);
+    guitar::display(state, input, frame);
+    if (!opxy::draw::valid(frame)) return fail("rest frame");
+    if (bow(frame) != 0) return fail("rest still");
+    input.note_serial = 1;
+    opxy::i32 hi = 0;
+    for (int i = 0; i < 30; ++i) {
+        guitar::display(state, input, frame);
+        if (!opxy::draw::valid(frame)) return fail("strum frame");
+        if (bow(frame) > hi) hi = bow(frame);
+    }
+    if (hi < 2 * opxy::draw::unit) return fail("strings open");
+    for (int i = 0; i < 200; ++i) guitar::display(state, input, frame);
+    if (state.energy || bow(frame) != 0) return fail("settles");
+    const opxy::u32 lamp_off = frame.nodes[2].paint;
+    input.held_notes = 1;
+    guitar::display(state, input, frame);
+    if (frame.nodes[2].paint == lamp_off) return fail("held lamp");
+    for (int i = 0; i < 200; ++i) guitar::display(state, input, frame);
+    if (!state.energy) return fail("held keeps moving");
+    input.shown[0] = 0; input.shown[1] = 1; input.shown[2] = 2; input.shown[3] = 3;
+    input.slots[0] = slot(9.5 / 12); input.slots[1] = slot(3.5 / 7); input.slots[2] = slot(3.5 / 15);
+    guitar::display(state, input, frame);
+    if (std::strcmp(frame.header[0], "Am") || std::strcmp(frame.header[1], "min7") ||
+        std::strcmp(frame.header[2], "neosoul") || frame.header[3][0]) return fail("page 1 header");
+    input.slots[0] = slot(1.5 / 12); input.slots[1] = slot(4.5 / 7); input.slots[2] = 2147483647;
+    guitar::display(state, input, frame);
+    if (std::strcmp(frame.header[0], "Db") || std::strcmp(frame.header[1], "maj add") ||
+        std::strcmp(frame.header[2], "slowpik")) return fail("major header");
+    input.shown[0] = 4; input.shown[1] = 5; input.shown[2] = 6; input.shown[3] = 7;
+    input.slots[4] = slot(0.75);
+    guitar::display(state, input, frame);
+    if (std::strcmp(frame.header[0], "pick") || frame.header[1][0] || frame.header[2][0]) return fail("page 2 header");
+    input.slots[4] = slot(0.25);
+    guitar::display(state, input, frame);
+    if (std::strcmp(frame.header[0], "finger")) return fail("finger header");
+    for (int k = 0; k < 64; ++k) {
+        for (int j = 0; j < 8; ++j) input.slots[j] = (k >> (j % 6) & 1) ? 2147483647 : 0;
+        for (int j = 0; j < 4; ++j) input.shown[j] = opxy::u32((k + j) & 7);
+        input.held_notes = k & 1;
+        input.note_serial += k & 4 ? 1 : 0;
+        input.elapsed = (k & 2) ? 102 : 1;
+        guitar::display(state, input, frame);
+        if (!opxy::draw::valid(frame)) return fail("extreme frame");
+    }
+    input.reduced_motion = 1; input.note_serial += 1; input.elapsed = 20;
+    guitar::display(state, input, frame);
+    const opxy::i32 b = bow(frame);
+    guitar::display(state, input, frame);
+    if (bow(frame) != b || b != 0 || !opxy::draw::valid(frame)) return fail("reduced motion");
+    std::printf("guitar screen ok (strum %d px)\n", hi >> 10);
+    return 0;
+}

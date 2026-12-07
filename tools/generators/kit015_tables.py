@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Generates machines/groovekit/patterns.hpp: Groove Kit 2-bar loops (kit 015).
+
+Every style keeps its twelve kit 014 grooves (tools/kit014_tables.py), each
+grown to two bars of 16ths: bar two varies bar one and ends in a fill. Keys
+F..E of the lower octave play the groove with a one-beat fill; the upper
+octave plays a busier variation (extra ghosts, an open hat into bar two) with a
+two-beat fill. The two fill grooves of a style play a groove bar, then the fill
+bar. All patterns are original programming. MIT, copyright 2026 Open-XY
+contributors. Run from the repository root: python tools/kit015_tables.py
+"""
+import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location('k14', ROOT / 'tools/kit014_tables.py')
+k14 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(k14)
+
+VEL = {'X': 255, 'x': 200, 'o': 140, 'g': 70, 'f': 45}
+# Instruments: kick, snare, closed hat, open hat, perc (style sound), low tom, high tom, rimshot
+INST = {'K': 0, 'S': 1, 'H': 2, 'O': 3, 'P': 4, 'T': 5, 'U': 6, 'R': 7}
+STYLES = ['hiphop', 'alt', 'rnb', 'rock', 'regton', 'latin', 'funk']
+# (short one-beat fill over steps 12..15, long two-beat fill over steps 8..15)
+FILLS = {
+    'hiphop': ({'K': 'x...', 'S': '.gxX'}, {'K': 'x..x', 'S': '....g.xX', 'T': '..x.....'.replace('.', '.')[:8]}),
+    'alt': ({'K': 'x...', 'S': 'x.xX', 'O': '....'}, {'K': 'x...x...', 'S': '..x.....', 'U': 'x..x....'[:8], 'T': '....x.xX'}),
+    'rnb': ({'K': 'x..x', 'S': '.g.X'}, {'K': 'x.....x.', 'S': 'g.gg..gX', 'U': '...x....', 'T': '.....x..'}),
+    'rock': ({'K': 'x...', 'S': 'XxXx'}, {'K': 'x...x...', 'S': 'XxXx....', 'U': '....Xx..', 'T': '......XX'}),
+    'regton': ({'K': 'x...', 'S': 'X.XX'}, {'K': 'x...x...', 'S': '...X..XX', 'R': '....X...', 'T': '......x.'}),
+    'latin': ({'K': 'x...', 'P': 'xxxX'}, {'K': 'x.......', 'U': 'x.x.x...', 'T': '......xX', 'P': '..x...x.'}),
+    'funk': ({'K': 'x...', 'S': 'gXgX'}, {'K': 'x.x.....', 'S': 'g.Xg.gXg', 'U': '....x...', 'T': '......xX'}),
+}
+SWING = [45, 10, 55, 0, 0, 0, 20]          # percent of a triplet at Feel 50%
+LAG = [[0, 8, -3, 0], [0, 2, 0, 0], [4, 12, -2, 2], [0, 0, 0, 0],
+       [0, -2, 0, 0], [0, 0, -2, 0], [0, 3, -2, 0]]  # ms: kick, snare, hats, perc
+
+
+def lines_of(groove):
+    _, tracks = groove
+    out = {}
+    for part, line in tracks.items():
+        out.setdefault(part, ['.'] * 16)
+        for i, c in enumerate(line):
+            if c != '.':
+                out[part][i] = c
+    return out
+
+
+def bar(lines, steps):
+    ev = []
+    for part, line in lines.items():
+        for i, c in enumerate(line):
+            if c != '.':
+                ev.append((i, INST[part], VEL[c]))
+    return ev
+
+
+def vary(lines, busy):
+    v = {k: list(x) for k, x in lines.items()}
+    if busy:
+        s = v.setdefault('S', ['.'] * 16)
+        for i in (7, 9, 15):
+            if s[i] == '.' and all(v.get('K', ['.'] * 16)[i] == '.' for _ in [0]):
+                s[i] = 'g'
+                break
+        if 'H' in v and 'O' not in v and v['H'][14] != '.':
+            v['H'][14] = '.'
+            v['O'] = ['.'] * 16
+            v['O'][14] = 'o'
+    else:
+        k = v.get('K')
+        if k and k[13] == '.' and k[12] == '.':
+            k[13] = 'o'
+    return v
+
+
+def with_fill(lines, fill, start):
+    v = {k: list(x) for k, x in lines.items()}
+    for part in list(v):
+        if part in ('S', 'P', 'T', 'U', 'R') or (start < 12 and part in ('H', 'O')):
+            for i in range(start, 16):
+                v[part][i] = '.'
+        if start >= 12 and part in ('H', 'O'):
+            for i in range(start + 1, 16):
+                v[part][i] = '.'
+    if 'K' in v:
+        for i in range(start, 16):
+            v['K'][i] = '.'
+    for part, line in fill.items():
+        v.setdefault(part, ['.'] * 16)
+        for j, c in enumerate(line):
+            if c != '.':
+                v[part][start + j] = c
+    return v
+
+
+def loop(style, grooves, key):
+    upper = key >= 12
+    g = key % 12
+    short, long_ = FILLS[style]
+    if g >= 10:
+        b1 = lines_of(grooves[1 if upper else 0])
+        b2 = lines_of(grooves[g])
+        if upper:
+            b1 = vary(b1, True)
+    else:
+        b1 = lines_of(grooves[g])
+        if upper:
+            b1 = vary(b1, True)
+        b2 = vary(lines_of(grooves[g]), upper)
+        b2 = with_fill(b2, long_ if upper else short, 8 if upper else 12)
+    ev = [(s * 24, i, v) for s, i, v in bar(b1, 16)] + [(384 + s * 24, i, v) for s, i, v in bar(b2, 16)]
+    ev.sort(key=lambda e: (e[0], e[1]))
+    return ev
+
+
+def main():
+    events, loops, names = [], [], []
+    for s, style in enumerate(STYLES):
+        grooves = k14.ALL[s]
+        for key in range(24):
+            ev = loop(style, grooves, key)
+            loops.append((len(events), len(ev)))
+            events += ev
+            names.append(grooves[key % 12][0][:7] + ('+' if key >= 12 else ''))
+    h = ['// Generated by tools/kit015_tables.py. MIT, copyright 2026 Open-XY contributors.',
+         '#pragma once', '#include <opxy/types.hpp>', '', 'namespace groovekit {',
+         '// One hit: tick (96 per quarter, 0..767 over two bars), instrument',
+         '// (0 kick, 1 snare, 2 closed hat, 3 open hat, 4 perc, 5 low tom, 6 high tom,',
+         '// 7 rimshot) and pattern velocity (255 accent .. 45 feather ghost).',
+         'struct Event { opxy::u16 tick; opxy::u8 inst, vel; };',
+         'struct Loop { opxy::u16 first, count; };',
+         'const opxy::u32 kStyles = %d, kKeys = 24, kLoopTicks = 768;' % len(STYLES),
+         'static const Event kEvents[%d] = {' % len(events)]
+    for i in range(0, len(events), 8):
+        h.append('    ' + ' '.join('{%d, %d, %d},' % e for e in events[i:i + 8]))
+    h.append('};')
+    h.append('// Loop style * 24 + key; key = note name (C = 0) + 12 on odd octaves, so C..B of an even octave are keys 0..11.')
+    h.append('static const Loop kLoops[%d] = {' % len(loops))
+    for i in range(0, len(loops), 8):
+        h.append('    ' + ' '.join('{%d, %d},' % l for l in loops[i:i + 8]))
+    h.append('};')
+    h.append('static const char* const kLoopName[%d] = {' % len(names))
+    for i in range(0, len(names), 8):
+        h.append('    ' + ' '.join('"%s",' % n for n in names[i:i + 8]))
+    h.append('};')
+    h.append('// Swing (percent of a triplet at Feel 50%) and lag in ms (kick, snare, hats, perc).')
+    h.append('static const opxy::u8 kSwing[%d] = {%s};' % (len(SWING), ', '.join(map(str, SWING))))
+    h.append('static const signed char kLag[%d][4] = {%s};' % (len(LAG), ', '.join('{%s}' % ', '.join(map(str, l)) for l in LAG)))
+    h += ['}', '']
+    (ROOT / 'machines/groovekit/patterns.hpp').write_text('\n'.join(h))
+    print(len(events), 'events,', len(loops), 'loops')
+
+
+if __name__ == '__main__':
+    main()

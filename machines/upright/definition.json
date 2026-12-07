@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "id": "upright",
+  "name": "FM Bass",
+  "deviceName": "fm bass",
+  "press": "page",
+  "parameters": [
+    {
+      "id": "tone",
+      "label": "Tone",
+      "default": 0.5,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "pluck",
+      "label": "Pluck",
+      "default": 0.5,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "slide",
+      "label": "Slide",
+      "default": 0.3,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "level",
+      "label": "Level",
+      "default": 0.75,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "mode",
+      "label": "Mode",
+      "default": 0,
+      "control": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "play",
+          "major",
+          "minor"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "key",
+      "label": "Key",
+      "default": 0,
+      "control": 1,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "C",
+          "Db",
+          "D",
+          "Eb",
+          "E",
+          "F",
+          "Gb",
+          "G",
+          "Ab",
+          "A",
+          "Bb",
+          "B"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "feel",
+      "label": "Feel",
+      "default": 0.5,
+      "control": 2,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "decay",
+      "label": "Decay",
+      "default": 0.6,
+      "control": 3,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    }
+  ],
+  "presets": {},
+  "resources": {
+    "voiceBytes": 8344,
+    "voiceAlignment": 4,
+    "voiceCapacity": 4,
+    "sharedBytes": 0,
+    "outputPeakQ31": 1913400192,
+    "transport": 1,
+    "display": {
+      "stateBytes": 92,
+      "stateAlignment": 4,
+      "paths": 2,
+      "points": 32,
+      "nodes": 6,
+      "texts": 0,
+      "palette": 6
+    }
+  }
+}

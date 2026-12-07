@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "id": "electric",
+  "name": "Electric",
+  "deviceName": "electric",
+  "press": "page",
+  "parameters": [
+    {
+      "id": "key",
+      "label": "Key",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "C",
+          "Db",
+          "D",
+          "Eb",
+          "E",
+          "F",
+          "Gb",
+          "G",
+          "Ab",
+          "A",
+          "Bb",
+          "B"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "mode",
+      "label": "Mode",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "major",
+          "minor",
+          "maj7",
+          "min7",
+          "maj add",
+          "min add",
+          "notes",
+          "lead"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "pattern",
+      "label": "Pattern",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          "folk 8",
+          "pop 4a",
+          "ballad",
+          "pop 4b",
+          "island",
+          "pop 4c",
+          "neosoul",
+          "pop 3a",
+          "regton",
+          "pop 3b",
+          "waltz",
+          "rock 4a",
+          "pop 16",
+          "rock 4b",
+          "slow arp",
+          "rock 4c",
+          "muted",
+          "rock 3a",
+          "single",
+          "rock 3b",
+          "travis",
+          "alt 4a",
+          "arp bal",
+          "alt 4b",
+          "roll",
+          "alt 4c",
+          "p-i-m-a",
+          "alt 3a",
+          "slowpik",
+          "alt 3b",
+          "riff 4a",
+          "riff 4b",
+          "riff 4c",
+          "riff 4d",
+          "riff 3a",
+          "riff 3b",
+          "alt r4a",
+          "alt r4b",
+          "alt r3a",
+          "alt r3b"
+        ]
+      },
+      "display": "enum"
+    },
+    {
+      "id": "human",
+      "label": "Human",
+      "default": 0.3,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "tone",
+      "label": "Tone",
+      "default": 0.6,
+      "control": 0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "room",
+      "label": "Room",
+      "default": 0.2,
+      "control": 1,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "drive",
+      "label": "Drive",
+      "default": 0.55,
+      "control": 2,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    },
+    {
+      "id": "strum",
+      "label": "Strum",
+      "default": 0.3,
+      "control": 3,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "display": "percent"
+    }
+  ],
+  "presets": {},
+  "resources": {
+    "voiceBytes": 18780,
+    "voiceAlignment": 4,
+    "voiceCapacity": 3,
+    "sharedBytes": 76,
+    "outputPeakQ31": 1913400192,
+    "transport": 1,
+    "display": {
+      "stateBytes": 132,
+      "stateAlignment": 4,
+      "paths": 4,
+      "points": 32,
+      "nodes": 8,
+      "texts": 0,
+      "palette": 6
+    }
+  }
+}

@@ -1,0 +1,56 @@
+#include "../display.cpp"
+#include <cstdio>
+#include <cstring>
+
+// The head rests still and the stick circles while a loop is held, the top
+// line names the mode and style, the Style and Parts values are drawn by name,
+// the lamps follow Parts, every extreme stays in bounds and reduced motion holds still.
+static int fail(const char* m) { std::printf("FAIL %s\n", m); return 1; }
+int main() {
+    groovekit::DisplayState state{};
+    groovekit::Frame frame{};
+    opxy::draw::Input input{};
+    input.elapsed = 20;
+    for (int i = 0; i < 4; ++i) input.shown[i] = opxy::u8(i);
+    groovekit::display_reset(state);
+    groovekit::display(state, input, frame);
+    if (!opxy::draw::valid(frame)) return fail("rest frame");
+    if (std::strcmp(frame.texts[0].chars, "PATTERN HIP HOP")) return fail("pattern line");
+    if (std::strcmp(frame.header[0], "HipHop") || std::strcmp(frame.header[1], "All")) return fail("headers");
+    const opxy::i32 rest_x = frame.nodes[1].x;
+    input.note_serial = 1; input.held_notes = 1;
+    opxy::i32 lo = 1 << 30, hi = -(1 << 30);
+    for (int i = 0; i < 80; ++i) {
+        groovekit::display(state, input, frame);
+        if (frame.nodes[1].x < lo) lo = frame.nodes[1].x;
+        if (frame.nodes[1].x > hi) hi = frame.nodes[1].x;
+    }
+    if (hi - lo < 20 * opxy::draw::unit) return fail("stick moves");
+    input.held_notes = 0;
+    for (int i = 0; i < 80; ++i) groovekit::display(state, input, frame);
+    if (frame.nodes[1].x != rest_x) return fail("settles");
+    // Style 10 of 14 (rock one-shot) and Parts "no kick".
+    input.slots[0] = opxy::i32(2147483647.0 * 10.5 / 14);
+    input.slots[1] = opxy::i32(2147483647.0 * 2.5 / 8);
+    groovekit::display(state, input, frame);
+    std::printf("line \"%s\", headers \"%s\" \"%s\"\n", frame.texts[0].chars, frame.header[0], frame.header[1]);
+    if (std::strcmp(frame.texts[0].chars, "ONE SHOT ROCK")) return fail("one-shot line");
+    if (std::strcmp(frame.header[0], "Rock") || std::strcmp(frame.header[1], "NoKik")) return fail("names");
+    if (frame.nodes[2].paint == frame.nodes[3].paint) return fail("part lamp");
+    for (int k = 0; k < 64; ++k) {
+        for (int j = 0; j < 8; ++j) input.slots[j] = (k >> (j % 6) & 1) ? 2147483647 : 0;
+        input.held_notes = k & 1;
+        input.note_serial += k & 4 ? 1 : 0;
+        input.elapsed = (k & 2) ? 102 : 1;
+        groovekit::display(state, input, frame);
+        if (!opxy::draw::valid(frame)) return fail("extreme frame");
+        for (int i = 0; i < 4; ++i) if (std::strlen(frame.header[i]) > 6) return fail("header length");
+    }
+    input.reduced_motion = 1; input.held_notes = 1; input.elapsed = 20; input.slots[0] = 0;
+    groovekit::display(state, input, frame);
+    const opxy::u32 sweep = state.sweep;
+    groovekit::display(state, input, frame);
+    if (state.sweep != sweep || !opxy::draw::valid(frame)) return fail("reduced motion");
+    std::printf("groovekit screen ok (stick travel %d px)\n", (hi - lo) >> 10);
+    return 0;
+}

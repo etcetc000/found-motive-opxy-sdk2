@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "phase",
+  "name": "FM Phase",
+  "deviceName": "fm phase",
+  "parameters": [
+    {"id": "drive", "label": "Drive", "default": 0, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "bend", "label": "Bend", "default": 0.5, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "level", "label": "Level", "default": 0.7, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "color", "label": "Color", "default": 0, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"}
+  ],
+  "presets": {
+    "Sine": {"drive": 0, "bend": 0.5, "level": 0.7, "color": 0},
+    "Bend": {"drive": 0.85, "bend": 0.2, "level": 0.6, "color": 0.15}
+  },
+  "resources": {
+    "voiceBytes": 20,
+    "voiceAlignment": 4,
+    "voiceCapacity": 8,
+    "sharedBytes": 0,
+    "outputPeakQ31": 1073741824,
+    "display": {"stateBytes": 56, "stateAlignment": 4, "paths": 3, "points": 64, "nodes": 9, "texts": 0, "palette": 6}
+  }
+}

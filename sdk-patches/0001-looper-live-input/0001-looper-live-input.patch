@@ -1,0 +1,1398 @@
+diff --git a/sdk/include/opxy/live_input.hpp b/sdk/include/opxy/live_input.hpp
+index 3e8b2525..e9bd441b 100644
+--- a/sdk/include/opxy/live_input.hpp
++++ b/sdk/include/opxy/live_input.hpp
+@@ -1,4 +1,5 @@
+ #pragma once
++#include "transport.hpp"
+ #include "types.hpp"
+ 
+ namespace opxy { namespace live_input {
+@@ -13,10 +14,99 @@ struct Controls {
+     const char* first_page_hint;
+     const char* second_page_hint;
+ };
++// Found Motive patch: with "bank" declared in extension.json ({"row": r,
++// "rows": [...]}), the listed rows keep a separate value for each choice of
++// row r, so one set of rows edits several targets (Looper's slots).
++constexpr u32 max_banks = 8;
++constexpr u32 bank_word(u32 row, u32 rows) { return (row + 1) | rows << 8; }
++constexpr bool bank_fits(const Controls& controls, u32 row) {
++    return row < row_count && controls.rows[row].count && controls.rows[row].count <= max_banks;
++}
+ struct Parameters {
+     u32 choices[row_count]; // indices in Controls row order
+     u32 brain; // current pitch-class mask, or zero when unavailable
++    // Found Motive patch over #424. With "button" declared in extension.json
++    // (an Aux 5 M1 encoder, pressed without Shift): a 3-bit count of presses
++    // (mod 8) and 1 while held; brain is then 0. Both 0 without a button.
++    u32 presses, held;
++    // The audio-role transport for this block, as sample engines receive it.
++    Transport transport;
++    // Found Motive patch (Looper 003b): with a button, a bit the GUI's command()
++    // flips; each change is one command. 0 without a button.
++    u32 command;
++    // Found Motive patch (Looper 003d): with a button, bit 31 set while this
++    // block's word is a side frame from live_input::side(); the low bits are its
++    // payload. 0 otherwise.
++    u32 side;
+ };
++constexpr u32 button_presses = 8;
++
++// Found Motive patch, GUI role (an extension's queued_control): a second
++// source for the declared button, pressed and released as its encoder is
++// (from any track), and steps of the bank row by delta (clamped). step_bank
++// returns the bank row's choice after it; choice reads any row's value.
++void button(bool held);
++u32 step_bank(i32 delta);
++u32 choice(u32 row);
++// Found Motive patch (Looper 003b), GUI role, with a declared button: flips
++// the command bit (Parameters::command) and publishes it; returns its new
++// value. popup shows stock's short popup (up to 31 characters, as Sample
++// Studio's). now_ms is stock's clock. With "tick" declared in extension.json
++// the extension's input_tick() runs on every GUI controller update.
++u32 command();
++void popup(const char* text);
++u32 now_ms();
++// Found Motive patch (Looper 003c debug), GUI role: the Aux 5 live word publish
++// last wrote (button bits 24-28 as in Parameters), and the GUI's own transport:
++// the project tempo in tenths of BPM (0: none) and whether stock is playing.
++u32 published();
++// (003d: also the GUI's tick position, 96 a quarter note.)
++void gui_transport(u32& bpm_x10, bool& playing, u32& ticks96);
++// Found Motive patch (Looper 004e), GUI role: stock's project generation word, which
++// changes whenever another project is swapped in (a load or a new project), and stock's
++// project-loading flag. Opaque: compare for change only.
++u32 project_generation();
++bool project_loading();
++// Found Motive patch (Looper 004g), GUI role: on an instrument track's engine page
++// (tracks 1-8, M1 page, the instrument controller on top), bit 31 set, bits 0-3 the
++// encoders whose click switch is held (stock's held-key list) and bit 4 Shift.
++// 0 anywhere else.
++u32 engine_page_keys();
++// Found Motive patch (Looper 004h), GUI role: steps a row's choice by delta (clamped;
++// a banked row's value for the bank row's current choice) and returns it; and sets a
++// banked row's value for any choice of the bank row (a project's saved loops). Both publish.
++u32 step_row(u32 row, i32 delta);
++void set_banked(u32 bank, u32 row, u32 value);
++// Found Motive patch (Looper 003d), GUI role, with a declared button: sends a
++// payload of side_bits() bits to the audio role (Parameters::side) in place of
++// the choices, for at least 8 ms and two GUI ticks. false while the previous
++// one is still being sent, or without room (side_bits() == 0).
++bool side(u32 payload);
++u32 side_bits();
++// Found Motive patch (Looper 003b), either role, only inside a posted job:
++// files on the card through stock's newlib, as Sample Studio's editor (main
++// board) and player (audio board) use them. Paths start with /fat32/.
++typedef void File;
++File* file_open(const char* path, const char* mode);
++u32 file_read(void* to, u32 size, u32 count, File* file);
++u32 file_write(const void* from, u32 size, u32 count, File* file);
++void file_close(File* file);
++bool rename_file(const char* from, const char* to);
++void remove_file(const char* path);
++void make_folder(const char* path);
++bool file_exists(const char* path);
++
++// Found Motive patch, audio role (prepare_input or process_input): stock's
++// background worker (job(arg) runs there, later) and its sample pool, as
++// Sample Studio uses them. Allocate and free only inside a posted job.
++// post also works from the GUI role (the main board's worker), as Sample
++// Studio's editor posts.
++void post(void (*job)(u32), u32 arg);
++void* pool_allocate(u32 bytes);
++void pool_free(void* block);
++u32 pool_in_use();
++const u32 pool_capacity = 0x03f00000u, pool_headroom = 8u << 20;
++void barrier();
+ 
+ constexpr u32 width(u32 count) {
+     return count <= 1 ? 0 : 1 + width((count + 1) / 2);
+diff --git a/sdk/include/opxy/looper_mirror.hpp b/sdk/include/opxy/looper_mirror.hpp
+new file mode 100644
+index 00000000..8a5f50fc
+--- /dev/null
++++ b/sdk/include/opxy/looper_mirror.hpp
+@@ -0,0 +1,73 @@
++// Found Motive patch (Looper 004a): a read-only mirror of the Aux 5 looper's state
++// on the audio board, written by the looper extension's audio side once a block and
++// read by the Looper screen machine's track stage on the same board, which sends it
++// to its own screen through the SDK's audio snapshots (docs/display.md). The two
++// boards share no memory: the mirror is only ever used on the audio board.
++// The array is defined in registration.cpp, which every build links, so either
++// part links without the other (an absent looper leaves it all zero).
++#pragma once
++#include "types.hpp"
++
++namespace opxy { namespace looper_mirror {
++const u32 words = 14;
++// Word 0: a count of the looper's audio blocks (moves while Aux 5 processes).
++// Word 1: bit 0 playing, bits 1-2 the selected loop, bits 4-15 tempo (tenths of
++// BPM), bits 16-31 the bar counter.
++// Words 2 + 3 i (loop i): bits 0-1 state (0 empty, 1 armed, 2 rec, 3 loop), bits 2-3
++// mode (0 stop, 1 play, 2 overdub), bit 4 will play when the transport starts,
++// bit 5 waiting for memory, bits 8-12 loop bars, bits 16-20 armed bars, bits
++// 24-28 the next take's bars. Words 3 + 3 i: the play position (loop) or frames
++// recorded (rec). Words 4 + 3 i: the loop length (loop) or the take's length (rec).
++const u32 kEmpty = 0, kArmed = 1, kRec = 2, kLoop = 3;
++// 004d: the screen board's copy (gui()): the 14 words above, rebuilt by the looper
++// extension's GUI tick from the card route (word 0 moves on every tick while the
++// route is fresh), then word 14 the card route's reads that brought new data and
++// word 15 the GUI ticks. Words 3 + 3 i and 4 + 3 i count GUI ticks within the loop
++// and the loop's length in ticks (only their ratio is drawn).
++const u32 gui_words = 16;
++// 004d: the Looper screen's audio snapshot adds word 14, its track stage's own block
++// count, and word 15, kStageMark, so the screen can tell which link breaks.
++const u32 snapshot_words = 16, kStageMark = 0x4c4f4f50u;
++const u32 kStop = 0, kPlay = 1, kDub = 2;
++// 004g: the Looper screen's own words on the screen board (screen()): word 0 counts
++// the frames it draws, word 1 is 1 while a link is live, words 2-15 the 14 words it
++// draws from (either route), for the looper's engine-page controls.
++const u32 screen_words = 2 + words;
++// 004h: more of a loop's word: bit 6 reversed (or to be, once recorded), bit 7 the loop
++// (or the take) is 1/2 bar (its bars field says 1), bit 13 the next take is 1/2 bar.
++const u32 kReverse = 1u << 6, kHalf = 1u << 7, kNextHalf = 1u << 13;
++// 004h: an extension takes the Looper screen's unshifted encoder turns (tracks 1-8,
++// engine page) by setting engine_turn(): steps signed detents; true takes the turn.
++using EngineTurn = bool (*)(u32 track, u32 position, i32 steps);
++inline u32 slot_word(u32 state, u32 mode, bool will_play, bool waiting, u32 loop_bars, u32 armed_bars, u32 next_bars) {
++    return (state & 3u) | (mode & 3u) << 2 | (will_play ? 16u : 0u) | (waiting ? 32u : 0u) |
++           (loop_bars & 31u) << 8 | (armed_bars & 31u) << 16 | (next_bars & 31u) << 24;
++}
++inline u32 head_word(bool playing, u32 slot, u32 bpm_x10, u32 bar) {
++    return (playing ? 1u : 0u) | (slot & 3u) << 1 | (bpm_x10 < 4096 ? bpm_x10 : 4095u) << 4 | (bar & 0xffffu) << 16;
++}
++}}
++
++#if defined(__bfin__)
++extern "C" volatile opxy::u32 sdk_fm_looper_mirror[opxy::looper_mirror::words] __asm__("sdk_fm_looper_mirror");
++extern "C" volatile opxy::u32 sdk_fm_looper_gui[opxy::looper_mirror::gui_words] __asm__("sdk_fm_looper_gui");
++extern "C" volatile opxy::u32 sdk_fm_looper_screen[opxy::looper_mirror::screen_words] __asm__("sdk_fm_looper_screen");
++namespace opxy { namespace looper_mirror {
++inline volatile u32* mirror() { return sdk_fm_looper_mirror; }
++inline volatile u32* gui() { return sdk_fm_looper_gui; }
++// 004g: the Looper screen's frame count (screen board), for the engine-page controls.
++inline volatile u32* screen() { return sdk_fm_looper_screen; }
++}}
++extern "C" opxy::looper_mirror::EngineTurn sdk_fm_engine_turn __asm__("sdk_fm_engine_turn");
++namespace opxy { namespace looper_mirror {
++inline EngineTurn& engine_turn() { return sdk_fm_engine_turn; }
++}}
++#else
++namespace opxy { namespace looper_mirror {
++// Host and browser builds: a local stand-in (no looper there).
++inline volatile u32* mirror() { static volatile u32 local[words]; return local; }
++inline volatile u32* gui() { static volatile u32 local[gui_words]; return local; }
++inline volatile u32* screen() { static volatile u32 local[screen_words]; return local; }
++inline EngineTurn& engine_turn() { static EngineTurn local; return local; }
++}}
++#endif
+diff --git a/sdk/include/opxy/looper_project.hpp b/sdk/include/opxy/looper_project.hpp
+new file mode 100644
+index 00000000..2c4c7120
+--- /dev/null
++++ b/sdk/include/opxy/looper_project.hpp
+@@ -0,0 +1,175 @@
++#pragma once
++// Found Motive patch (Looper 004e): which project is open, for the Looper extension.
++// Stock saves and loads every project, the workspace included, through the two calls
++// the companion hooks wrap (project_companion.cpp). On the screen board, those hooks
++// keep `key`, the name of the open project's loop set: "<name>-<hash>" from a named
++// project's path, and for /projects/workspace.xy the key of the project it holds,
++// kept in a small sidecar beside it (workspace.fml) that each workspace save rewrites.
++// A load uses the sidecar's key even when its size and CRC-32 binding no longer matches
++// the file (a lost loop set is worse than a wrong one); `verified` says whether it did.
++#include <opxy/types.hpp>
++
++namespace opxy { namespace looper_project {
++const u32 key_bytes = 40, path_bytes = 128;
++const u32 sidecar_magic = 0x504c4d46u;   // "FMLP"
++struct Shared {
++    volatile u32 loads;        // project loads that succeeded (the workspace at boot included)
++    volatile u32 renames;      // named saves that gave the open project another key
++    volatile u32 named_saves, workspace_saves;
++    volatile u32 verified;     // 1 when the last workspace load's sidecar binding matched
++    char key[key_bytes];       // the open project's loop set; "" for a new, unnamed one
++    char renamed_from[key_bytes];
++    char loaded_path[path_bytes];
++    char workspace_path[path_bytes];   // the workspace's path as stock passed it (for its sidecar)
++};
++// The sidecar: binding and key.
++struct Sidecar { u32 magic, bytes, crc; char key[key_bytes]; };
++
++inline u32 length(const char* s) { u32 n = 0; while (s && s[n]) ++n; return n; }
++inline void copy(char* to, const char* from, u32 size) {
++    u32 n = 0;
++    for (; from && from[n] && n + 1 < size; ++n) to[n] = from[n];
++    to[n] = 0;
++}
++inline bool same(const char* a, const char* b) {
++    u32 i = 0;
++    for (; a[i] && a[i] == b[i]; ++i) {}
++    return a[i] == b[i];
++}
++inline const char* base(const char* path) {
++    const char* b = path;
++    for (const char* p = path; p && *p; ++p) if (*p == '/') b = p + 1;
++    return b;
++}
++inline bool ends_xy(const char* path) {
++    const u32 n = length(path);
++    return n >= 4 && path[n - 3] == '.' && (path[n - 2] | 32) == 'x' && (path[n - 1] | 32) == 'y';
++}
++inline bool workspace(const char* path) {
++    const char* b = base(path);
++    const char* w = "workspace.xy";
++    u32 i = 0;
++    for (; w[i] && b[i] && (b[i] | (b[i] >= 'A' && b[i] <= 'Z' ? 32 : 0)) == w[i]; ++i) {}
++    return !w[i] && !b[i];
++}
++// FNV-1a over the path, case folded.
++inline u32 hash(const char* s) {
++    u32 h = 2166136261u;
++    for (; s && *s; ++s) {
++        const u32 c = static_cast<unsigned char>(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s);
++        h = (h ^ c) * 16777619u;
++    }
++    return h;
++}
++// The part of a project path after its last "projects/" (the whole path without one),
++// so a path stock writes with or without a volume prefix names the same project.
++inline const char* relative(const char* path) {
++    const char* r = path;
++    for (const char* p = path; p && *p; ++p) {
++        const char* w = "projects/";
++        u32 i = 0;
++        for (; w[i] && (p[i] | (p[i] >= 'A' && p[i] <= 'Z' ? 32 : 0)) == w[i]; ++i) {}
++        if (!w[i] && (p == path || p[-1] == '/')) r = p + i;
++    }
++    return r;
++}
++// "song-1a2b3c4d": up to 16 letters, digits, '-' or '_' of the name (others '_'), lower
++// case, and a hash of the path within the projects folder (case folded).
++inline void key_of(const char* path, char* out) {
++    const char* b = base(path);
++    u32 n = length(b);
++    if (ends_xy(b)) n -= 3;
++    u32 k = 0;
++    for (u32 i = 0; i < n && k < 16; ++i) {
++        char c = b[i];
++        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
++        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
++        out[k++] = ok ? c : '_';
++    }
++    if (!k) out[k++] = 'p';
++    out[k++] = '-';
++    const u32 h = hash(relative(path));
++    for (u32 i = 0; i < 8; ++i) {
++        const u32 d = (h >> (28 - 4 * i)) & 15u;
++        out[k++] = static_cast<char>(d < 10 ? '0' + d : 'a' + d - 10);
++    }
++    out[k] = 0;
++}
++// song.xy -> song.fml
++inline bool sidecar_path(const char* path, char* out, u32 size) {
++    const u32 n = length(path);
++    if (!ends_xy(path) || n + 2 >= size) return false;
++    for (u32 i = 0; i < n - 2; ++i) out[i] = path[i];
++    out[n - 2] = 'f'; out[n - 1] = 'm'; out[n] = 'l'; out[n + 1] = 0;
++    return true;
++}
++// A key the extension can trust: 1..39 of [a-z0-9_-].
++inline bool valid_key(const char* k) {
++    u32 n = 0;
++    for (; n < key_bytes && k[n]; ++n) {
++        const char c = k[n];
++        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return false;
++    }
++    return n > 0 && n < key_bytes;
++}
++
++// The two hooks' work, shared by the firmware (project_companion.cpp) and the host
++// tests. F: open(path, mode) -> handle or null, read(to, bytes, h), write(from,
++// bytes, h), close(h), remove(path), measure(path, bytes&, crc&) -> bool.
++template <class F> void saved(Shared& s, const char* path, bool measured, u32 bytes, u32 crc) {
++    if (!ends_xy(path)) return;   // only a project file names a project
++    if (workspace(path)) {
++        s.workspace_saves = s.workspace_saves + 1;
++        copy(s.workspace_path, path, path_bytes);
++        char side[path_bytes];
++        if (!sidecar_path(path, side, sizeof side)) return;
++        if (!measured || !s.key[0]) { F::remove(side); return; }
++        Sidecar r;
++        r.magic = sidecar_magic; r.bytes = bytes; r.crc = crc;
++        for (u32 i = 0; i < key_bytes; ++i) r.key[i] = 0;
++        copy(r.key, s.key, key_bytes);
++        if (auto h = F::open(side, "wb")) { F::write(&r, sizeof r, h); F::close(h); }
++        return;
++    }
++    char k[key_bytes];
++    key_of(path, k);
++    if (!same(k, s.key)) {
++        copy(s.renamed_from, s.key, key_bytes);
++        copy(s.key, k, key_bytes);
++        F::barrier();
++        s.renames = s.renames + 1;
++    }
++    s.named_saves = s.named_saves + 1;
++}
++template <class F> void loaded(Shared& s, const char* path) {
++    if (!ends_xy(path)) return;
++    char k[key_bytes] = {};
++    if (workspace(path)) {
++        copy(s.workspace_path, path, path_bytes);
++        char side[path_bytes];
++        Sidecar r;
++        u32 n = 0, bytes = 0, crc = 0;
++        if (sidecar_path(path, side, sizeof side))
++            if (auto h = F::open(side, "rb")) { n = F::read(&r, sizeof r, h); F::close(h); }
++        s.verified = 0;
++        if (n == sizeof r && r.magic == sidecar_magic) {
++            r.key[key_bytes - 1] = 0;
++            if (valid_key(r.key)) copy(k, r.key, key_bytes);
++            s.verified = F::measure(path, bytes, crc) && bytes == r.bytes && crc == r.crc;
++        }
++    } else key_of(path, k);
++    copy(s.key, k, key_bytes);
++    copy(s.loaded_path, path, path_bytes);
++    F::barrier();
++    s.loads = s.loads + 1;
++}
++}}
++
++#if defined(__bfin__)
++extern "C" opxy::looper_project::Shared sdk_fm_project __asm__("sdk_fm_project");
++namespace opxy { namespace looper_project { inline Shared& shared() { return sdk_fm_project; } }}
++#else
++namespace opxy { namespace looper_project {
++inline Shared& shared() { static Shared local; return local; }   // host and browser builds (tests drive it)
++}}
++#endif
+diff --git a/sdk/platform/opxy-1.2.1/live_input_menu.cpp b/sdk/platform/opxy-1.2.1/live_input_menu.cpp
+index 2d19887a..dd135f6b 100644
+--- a/sdk/platform/opxy-1.2.1/live_input_menu.cpp
++++ b/sdk/platform/opxy-1.2.1/live_input_menu.cpp
+@@ -11,6 +11,8 @@ const char* sdk_live_input_caption(opxy::u32, bool) __asm__("sdk_live_input_capt
+ const char* sdk_live_input_page_hint() __asm__("sdk_live_input_page_hint");
+ void sdk_live_input_publish() __asm__("sdk_live_input_publish");
+ opxy::u32 sdk_live_input_option_bits() __asm__("sdk_live_input_option_bits");
++opxy::u32 sdk_live_input_button() __asm__("sdk_live_input_button");
++opxy::u32 sdk_live_input_bank() __asm__("sdk_live_input_bank");
+ }
+ 
+ namespace {
+@@ -21,18 +23,44 @@ using namespace live_input_transport;
+ constexpr u32 gui_parameters = 0x86bd027c;
+ constexpr u32 selected_page = 0x0801eae4;
+ u32 selected[live_input::row_count];
++// Found Motive patch: the banked rows' values for each choice of the bank row.
++u32 banks[live_input::max_banks][live_input::row_count];
+ u32 automatic_scale;
+-bool initialized, extra_page;
++bool initialized, extra_page, external_held;
++u32 command_bit;   // Found Motive patch (003b): flipped by live_input::command()
++u32 last_published;   // Found Motive patch (003c debug): live_input::published()
++u32 side_payload, side_ticks, side_since;   // Found Motive patch (003d): the side frame being sent
++bool side_active;
+ 
+ const live_input::Controls* shift_controls() {
+     const auto* controls = sdk_live_input_controls();
+     if (controls && !initialized) {
+-        for (u32 row = 0; row < live_input::row_count; ++row) selected[row] = controls->rows[row].initial;
++        for (u32 row = 0; row < live_input::row_count; ++row) {
++            selected[row] = controls->rows[row].initial;
++            for (u32 b = 0; b < live_input::max_banks; ++b) banks[b][row] = controls->rows[row].initial;
++        }
+         initialized = true;
+     }
+     return controls;
+ }
+ 
++// Moves the bank row to `to`, keeping the banked rows' values for the old choice
++// and bringing back the new one's.
++// The bank row plus one (0: no banks), and the banked rows (a bit each).
++u32 bank_row() { return sdk_live_input_bank() & 15u; }
++u32 banked_rows() { return sdk_live_input_bank() >> 8 & 0x7fu; }
++
++void switch_bank(const live_input::Controls& controls, u32 to) {
++    const u32 row = bank_row() - 1, from = selected[row];
++    if (to == from || to >= controls.rows[row].count || from >= live_input::max_banks) return;
++    for (u32 r = 0; r < live_input::row_count; ++r) {
++        if (!(banked_rows() >> r & 1u) || r == row) continue;
++        banks[from][r] = selected[r];
++        selected[r] = banks[to][r];
++    }
++    selected[row] = to;
++}
++
+ bool has_extra(const live_input::Controls& controls) {
+     return live_input::has_rows(controls, live_input::first_rows, live_input::row_count);
+ }
+@@ -57,6 +85,19 @@ u32 brain_scale() {
+     return 1 + base + 12 * family;
+ }
+ 
++// The declared button: its encoder's entry in stock's held-key list, the
++// press path proven on Foundrum (stock cancels a click on any jitter detent;
++// the held list does not). Only on Aux 5 M1 without Shift. GUI only.
++u32 button_state(u32 encoder) {
++    static u32 presses;
++    static bool was_held;
++    const bool held = external_held || (byte(kSelectedTrack) == track && word(selected_page) == 0 &&
++                                        !shift_held() && encoder_held(encoder - 1));
++    if (held && !was_held) presses = (presses + 1) & 7u;
++    was_held = held;
++    return button_bits(presses, held, command_bit);
++}
++
+ bool step(u32& value, u32 count, const i32* event) {
+     if (event && event[0]) {
+         if (event[0] > 0 && value + 1 < count) ++value;
+@@ -91,9 +132,95 @@ bool sdk_live_input_turn(opxy::u32 encoder, const opxy::i32* event) {
+     const u32 row = row_for(encoder % 4);
+     const auto& controls = *shift_controls();
+     if (row >= live_input::row_count || !controls.rows[row].count) return false;
++    if (bank_row() && row == bank_row() - 1) {
++        u32 to = selected[row];
++        if (event && event[0]) {
++            if (event[0] > 0 && to + 1 < controls.rows[row].count) ++to;
++            if (event[0] < 0 && to) --to;
++            switch_bank(controls, to);
++            sdk_live_input_publish();
++        }
++        return true;
++    }
+     return step(selected[row], controls.rows[row].count, event);
+ }
+ 
++namespace opxy { namespace live_input {
++void button(bool held) {
++    external_held = held && sdk_live_input_button() != 0;
++    sdk_live_input_publish();
++}
++u32 step_bank(i32 delta) {
++    const auto* controls = shift_controls();
++    if (!controls || !bank_row()) return 0;
++    const u32 row = bank_row() - 1, count = controls->rows[row].count;
++    const i32 to = static_cast<i32>(selected[row]) + delta;
++    switch_bank(*controls, to < 0 ? 0 : static_cast<u32>(to) >= count ? count - 1 : static_cast<u32>(to));
++    sdk_live_input_publish();
++    return selected[row];
++}
++u32 choice(u32 row) {
++    return shift_controls() && row < row_count ? selected[row] : 0;
++}
++u32 published() { return last_published; }
++void gui_transport(u32& bpm_x10, bool& playing, u32& ticks96) {
++    bpm_x10 = platform::project_bpm_x10();
++    playing = platform::byte(platform::kPlaying) || platform::byte(platform::kPlaying + 1);
++    ticks96 = platform::word(platform::kTicks96);
++}
++u32 project_generation() { return platform::word(0x840a0538u); }   // Found Motive patch (Looper 004e)
++bool project_loading() { return platform::word(0x840a0528u) != 0; }
++// Found Motive patch (Looper 004g): the controller and page checks synth_controls.cpp
++// makes for an engine-page press (instrument controller vtable 8400dff8, page word
++// 080238bc 0 on the engine page, the top controller from 8c0944b0).
++u32 engine_page_keys() {
++    if (byte(kSelectedTrack) >= 8 || word(0x080238bcu) != 0) return 0;
++    if (*stock<const u32*()>(0x8c0944b0u)() != 0x8400dff8u) return 0;
++    u32 keys = 0x80000000u;
++    for (u32 e = 0; e < 4; ++e) if (encoder_held(e)) keys |= 1u << e;
++    if (shift_held()) keys |= 16u;
++    return keys;
++}
++// Found Motive patch (Looper 004h): the engine page's encoders edit the rows as the
++// Aux 5 Shift page does.
++u32 step_row(u32 row, i32 delta) {
++    const auto* controls = shift_controls();
++    if (!controls || row >= row_count || !controls->rows[row].count || (bank_row() && row == bank_row() - 1)) return 0;
++    const i32 to = static_cast<i32>(selected[row]) + delta, top = static_cast<i32>(controls->rows[row].count) - 1;
++    selected[row] = static_cast<u32>(to < 0 ? 0 : to > top ? top : to);
++    sdk_live_input_publish();
++    return selected[row];
++}
++void set_banked(u32 bank, u32 row, u32 value) {
++    const auto* controls = shift_controls();
++    if (!controls || !bank_row() || bank >= max_banks || row >= row_count || !(banked_rows() >> row & 1u) ||
++        row == bank_row() - 1 || value >= controls->rows[row].count) return;
++    if (bank == selected[bank_row() - 1]) selected[row] = value;
++    else banks[bank][row] = value;
++    sdk_live_input_publish();
++}
++u32 side_bits() {
++    const auto* controls = shift_controls();
++    return controls && sdk_live_input_button() ? side_capacity(*controls) : 0;
++}
++bool side(u32 payload) {
++    const u32 bits = side_bits();
++    if (!bits || side_active || (bits < 32 && payload >> bits)) return false;
++    side_payload = payload;
++    side_active = true;
++    side_ticks = 0;
++    side_since = now_ms();
++    sdk_live_input_publish();
++    return true;
++}
++u32 command() {
++    if (!sdk_live_input_button()) return 0;
++    command_bit ^= 1u;
++    sdk_live_input_publish();
++    return command_bit;
++}
++}}
++
+ const char* sdk_live_input_caption(opxy::u32 encoder, bool label) {
+     if (encoder >= live_input::second_rows) return nullptr;
+     const u32 row = row_for(encoder);
+@@ -111,11 +238,20 @@ opxy::u32 sdk_live_input_option_bits() {
+ void sdk_live_input_publish() {
+     if (extra_page && !sdk_live_input_page()) extra_page = false;
+     if (!shift_controls()) return;
+-    automatic_scale = brain_scale();
+-    const u32 options = sdk_live_input_option_bits();
++    const u32 button = sdk_live_input_button();
++    automatic_scale = button ? button_state(button) : brain_scale();
++    u32 options = sdk_live_input_option_bits();
++    if (side_active) {   // Found Motive patch (003d): 8 ms and two GUI ticks, then the choices again
++        if (side_ticks >= 2 && live_input::now_ms() - side_since >= 8) side_active = false;
++        else {
++            ++side_ticks;
++            options = (options & ~choice_mask) | side_pack(*shift_controls(), side_payload);
++        }
++    }
+     const u32 address = gui_parameters + 0x4080 + (track * words + slot) * 4;
+     const u32 previous = word(address);
+     const u32 value = (monitoring(previous) ? previous & ~option_mask : tag) | options;
++    last_published = value;
+     if (previous != value)
+         stock<void(u32, u32, u32, i32)>(0x8d5acea8)(gui_parameters, track, slot, static_cast<i32>(value));
+ }
+diff --git a/sdk/platform/opxy-1.2.1/live_input_stock.cpp b/sdk/platform/opxy-1.2.1/live_input_stock.cpp
+index 0524ff8e..97b94fd5 100644
+--- a/sdk/platform/opxy-1.2.1/live_input_stock.cpp
++++ b/sdk/platform/opxy-1.2.1/live_input_stock.cpp
+@@ -1,5 +1,8 @@
+ #include "stock.hpp"
+ #include "live_input_transport.hpp"
++#if defined(__bfin__)
++#include "barrier.hpp"
++#endif
+ 
+ extern "C" {
+ void sdk_live_input_reset() __asm__("sdk_live_input_reset");
+@@ -8,6 +11,7 @@ void sdk_live_input_prepare(const opxy::live_input::Parameters&) __asm__("sdk_li
+ void sdk_live_input_process(opxy::i32*) __asm__("sdk_live_input_process");
+ void sdk_live_input_rendered(opxy::u32) __asm__("sdk_live_input_rendered");
+ void sdk_live_input_finish() __asm__("sdk_live_input_finish");
++opxy::u32 sdk_live_input_button() __asm__("sdk_live_input_button");
+ }
+ 
+ namespace {
+@@ -27,9 +31,18 @@ void sdk_live_input_rendered(opxy::u32 source_word) {
+     previous = source;
+     rendered = true;
+     const opxy::u32 token = opxy::platform::word(0x84eab39c + (track * words + slot) * 4);
+-    if (tagged(token)) settings = token;
+     const auto* controls = sdk_live_input_controls();
+-    if (controls) sdk_live_input_prepare(parameters(*controls, settings));
++    // Found Motive patch (003d): a side frame keeps the last real choices.
++    opxy::u32 payload = 0;
++    const bool side = controls && sdk_live_input_button() && tagged(token) && side_unpack(*controls, token, payload);
++    if (side) settings = (settings & choice_mask) | (token & ~choice_mask);
++    else if (tagged(token)) settings = token;
++    if (controls) {
++        auto values = parameters(*controls, settings, sdk_live_input_button() != 0);
++        values.transport = opxy::platform::audio_transport();
++        values.side = side ? 0x80000000u | payload : 0;
++        sdk_live_input_prepare(values);
++    }
+     sdk_live_input_process(opxy::platform::at<opxy::i32>(0x11903600));
+ }
+ 
+@@ -37,3 +50,73 @@ void sdk_live_input_finish() {
+     if (!rendered) previous = inactive;
+     rendered = false;
+ }
++
++// Found Motive patch: stock's background worker and its sample pool for the
++// processor, the calls Sample Studio's player makes (sample_studio_audio.cpp,
++// sample_studio_host.cpp; Max Mockett, MIT).
++namespace opxy { namespace live_input {
++namespace {
++constexpr u32 sample_pool = 0x08039edc;  // the mutex, then the dlmalloc mspace
++}
++void post(void (*job)(u32), u32 arg) {
++    platform::stock<void(u32, u32, void (*)(u32), void (*)(u32))>(0x8d4dd728)(arg, 0, job, nullptr);
++}
++void* pool_allocate(u32 bytes) {
++    const u32 mutex = platform::word(sample_pool), space = platform::word(sample_pool + 4);
++    platform::stock<void(u32, i32)>(0x8c03e6f4)(mutex, -1);
++    void* p = platform::stock<void*(u32, u32)>(0x8c048788)(space, bytes);
++    platform::stock<void(u32, u32, u32, u32)>(0x8c03e9c8)(mutex, 0, 0, 0);
++    return p;
++}
++void pool_free(void* block) {
++    const u32 mutex = platform::word(sample_pool), space = platform::word(sample_pool + 4);
++    platform::stock<void(u32, i32)>(0x8c03e6f4)(mutex, -1);
++    platform::stock<void(u32, void*)>(0x8c048a26)(space, block);
++    platform::stock<void(u32, u32, u32, u32)>(0x8c03e9c8)(mutex, 0, 0, 0);
++}
++u32 pool_in_use() { return platform::stock<u32()>(0x8d509608)(); }
++// Found Motive patch (Looper 003b): the card through stock's newlib, inside a
++// posted job on either board (fopen 8fed0348, fread 8fed05bc, fwrite 8fed0780,
++// fclose 8fed00ae, rename 8c040bd8, remove 8c040c24, mkdir 8c0bd5bc), and the
++// main board's popup (8d549168) and clock (8d5be3a0): Sample Studio's calls.
++File* file_open(const char* path, const char* mode) {
++    return platform::stock<File*(const char*, const char*)>(0x8fed0348)(path, mode);
++}
++u32 file_read(void* to, u32 size, u32 count, File* file) {
++    return platform::stock<u32(void*, u32, u32, File*)>(0x8fed05bc)(to, size, count, file);
++}
++u32 file_write(const void* from, u32 size, u32 count, File* file) {
++    return platform::stock<u32(const void*, u32, u32, File*)>(0x8fed0780)(from, size, count, file);
++}
++void file_close(File* file) { platform::stock<int(File*)>(0x8fed00ae)(file); }
++bool rename_file(const char* from, const char* to) {
++    return platform::stock<u32(const char*, const char*)>(0x8c040bd8)(from, to) != 0;
++}
++void remove_file(const char* path) { platform::stock<u32(const char*)>(0x8c040c24)(path); }
++void make_folder(const char* path) { platform::stock<i32(const char*, u32)>(0x8c0bd5bc)(path, 0); }
++bool file_exists(const char* path) {
++    File* file = file_open(path, "rb");
++    if (!file) return false;
++    file_close(file);
++    return true;
++}
++namespace { char popup_text[32]; }
++void popup(const char* text) {
++    u32 n = 0;
++    for (; n + 1 < sizeof popup_text && text && text[n]; ++n) popup_text[n] = text[n];
++    popup_text[n] = 0;
++    platform::stock<void(const char*, u32, u32, u32)>(0x8d549168)(popup_text, 1, 0, 0x3f000000u);
++}
++u32 now_ms() {
++    u32 time[2] = {0, 0};
++    platform::stock<void(u32*)>(0x8d5be3a0)(time);
++    return time[0] / 1000u + time[1] * 4294967u;
++}
++void barrier() {
++#if defined(__bfin__)
++    platform::barrier();
++#else
++    __atomic_thread_fence(__ATOMIC_SEQ_CST);
++#endif
++}
++}}
+diff --git a/sdk/platform/opxy-1.2.1/live_input_transport.hpp b/sdk/platform/opxy-1.2.1/live_input_transport.hpp
+index c4d7b954..10026f62 100644
+--- a/sdk/platform/opxy-1.2.1/live_input_transport.hpp
++++ b/sdk/platform/opxy-1.2.1/live_input_transport.hpp
+@@ -25,9 +25,18 @@ inline u32 brain(u32 value) {
+     const u32 intervals = scale > 12 ? 0xb35u : 0xab5u;
+     return ((intervals << base) | (intervals >> (12 - base))) & 0xfffu;
+ }
+-inline live_input::Parameters parameters(const live_input::Controls& controls, u32 value) {
++// With a declared button, bits 24-28 carry it instead of the scale:
++// bit 24 held, bits 25-27 the press count, bit 28 the command bit (003b).
++constexpr u32 button_bits(u32 presses, bool held, u32 command = 0) {
++    return ((presses & 7u) << 1) | (held ? 1u : 0u) | ((command & 1u) << 4);
++}
++inline live_input::Parameters parameters(const live_input::Controls& controls, u32 value, bool button = false) {
+     live_input::Parameters result = {};
+-    result.brain = brain(value);
++    if (button) {
++        result.held = (value >> 24) & 1u;
++        result.presses = (value >> 25) & 7u;
++        result.command = (value >> 28) & 1u;
++    } else result.brain = brain(value);
+     u32 shift = 6;
+     for (u32 row = 0; row < live_input::row_count; ++row) {
+         const auto& spec = controls.rows[row];
+@@ -38,6 +47,64 @@ inline live_input::Parameters parameters(const live_input::Controls& controls, u
+     }
+     return result;
+ }
++// Found Motive patch (Looper 003d): side frames. With a declared button, the GUI
++// can send a short payload (live_input::side) in place of the choice bits. The
++// first row with a field value that is no valid choice marks the frame; the other
++// choice bit positions (6-23) carry the payload, low bit first. The audio role
++// keeps the last real choices across a side frame.
++constexpr u32 choice_mask = 0x00ffffc0u;
++inline bool side_marker(const live_input::Controls& controls, u32& shift, u32& bits, u32& mark) {
++    u32 at = 6;
++    for (u32 row = 0; row < live_input::row_count; ++row) {
++        const auto& spec = controls.rows[row];
++        const u32 w = live_input::width(spec.count);
++        // Found Motive patch (Looper 001c): the marker is the row's all-ones field when
++        // that is no valid choice (as before, so 004g's frames are unchanged), else the
++        // field of the first choice past the end (count). With 004h's six bar choices
++        // and "2" first chosen, all-ones read as choice 5, a real one, so no row marked
++        // a frame and every side frame was refused.
++        if (w && spec.count < (1u << w)) {
++            const u32 ones = (1u << w) - 1u;
++            mark = (ones ^ spec.initial) >= spec.count ? ones : (spec.count ^ spec.initial) & ones;
++            shift = at; bits = w; return true;
++        }
++        at += w;
++    }
++    return false;
++}
++inline bool side_marker(const live_input::Controls& controls, u32& shift, u32& bits) {
++    u32 mark;
++    return side_marker(controls, shift, bits, mark);
++}
++inline u32 side_capacity(const live_input::Controls& controls) {
++    u32 shift, bits;
++    return side_marker(controls, shift, bits) ? live_input::choice_bits - bits : 0;
++}
++// The choice bits of a side frame carrying payload (marker set).
++inline u32 side_pack(const live_input::Controls& controls, u32 payload) {
++    u32 shift, bits, mark;
++    if (!side_marker(controls, shift, bits, mark)) return 0;
++    u32 result = mark << shift, k = 0;
++    for (u32 at = 6; at < 6 + live_input::choice_bits; ++at) {
++        if (at >= shift && at < shift + bits) continue;
++        if ((payload >> k++) & 1u) result |= 1u << at;
++    }
++    return result;
++}
++// Whether a word is a side frame, and its payload.
++inline bool side_unpack(const live_input::Controls& controls, u32 value, u32& payload) {
++    u32 shift, bits, mark;
++    if (!side_marker(controls, shift, bits, mark)) return false;
++    const u32 field = (1u << bits) - 1u;
++    if (((value >> shift) & field) != mark) return false;
++    payload = 0;
++    u32 k = 0;
++    for (u32 at = 6; at < 6 + live_input::choice_bits; ++at) {
++        if (at >= shift && at < shift + bits) continue;
++        payload |= ((value >> at) & 1u) << k++;
++    }
++    return true;
++}
+ constexpr bool monitoring(u32 value) {
+     return (value & input_monitor::mask) == input_monitor::mark ||
+            (value & input_monitor::mask) == input_monitor::released;
+diff --git a/sdk/platform/opxy-1.2.1/project_companion.cpp b/sdk/platform/opxy-1.2.1/project_companion.cpp
+index 7902b132..ded3d5b1 100644
+--- a/sdk/platform/opxy-1.2.1/project_companion.cpp
++++ b/sdk/platform/opxy-1.2.1/project_companion.cpp
+@@ -31,6 +31,10 @@
+ #include "machine_record.hpp"
+ #include "stock.hpp"
+ #include "master_processor.hpp"
++#if defined(__bfin__)
++#include "barrier.hpp"
++#endif
++#include <opxy/looper_project.hpp>
+ namespace master_processor = opxy::platform::master_processor;
+ 
+ using opxy::u32;
+@@ -950,11 +954,38 @@ bool apply_companion(void* project, const char* path) {
+ }
+ }
+ 
++// Found Motive patch (Looper 004e): the open project's loop set key (opxy/looper_project.hpp).
++// A named save or load sets it from the path; a workspace save writes it, bound to the
++// saved file's size and CRC-32, to workspace.fml, which a workspace load reads back
++// (and uses even when the binding no longer matches; `verified` records it).
++namespace fm {
++namespace lp = opxy::looper_project;
++struct Files {
++    static File* open(const char* path, const char* mode) { return file_open(path, mode); }
++    static u32 read(void* to, u32 bytes, File* f) { return file_read(to, 1, bytes, f); }
++    static u32 write(const void* from, u32 bytes, File* f) { return file_write(from, 1, bytes, f); }
++    static void close(File* f) { file_close(f); }
++    static void remove(const char* path) { stock<u32(const char*)>(0x8c040c24)(path); }
++    static bool measure(const char* path, u32& bytes, u32& crc) { return ::measure(path, read_chunk, bytes, crc); }
++#if defined(__bfin__)
++    static void barrier() { opxy::platform::barrier(); }
++#else
++    static void barrier() { __atomic_thread_fence(__ATOMIC_SEQ_CST); }   // host test fixtures
++#endif
++};
++void saved(const char* path, bool measured, u32 bytes, u32 crc) { lp::saved<Files>(lp::shared(), path, measured, bytes, crc); }
++void loaded(const char* path) { lp::loaded<Files>(lp::shared(), path); }
++}
++
+ u32 sdk_project_save(void* project, const char* path) {
+     const u32 saved = save(project, path);
+     u32 bytes, crc;
+-    if (saved && path && companion_path(path, companion) && measure(path, chunk, bytes, crc))
++    bool measured = false;
++    if (saved && path && companion_path(path, companion) && measure(path, chunk, bytes, crc)) {
++        measured = true;
+         write_companion(project, bytes, crc);
++    }
++    if (saved && path) fm::saved(path, measured, bytes, crc);   // Found Motive patch (Looper 004e)
+     return saved;
+ }
+ 
+@@ -970,6 +1001,7 @@ u32 sdk_project_load(void* project, const char* path) {
+     if (loaded && project && path) {
+         sdk_project_locks_loaded(project, apply_companion(project, path));
+         sdk_project_loaded(path);
++        fm::loaded(path);   // Found Motive patch (Looper 004e)
+     }
+     return loaded;
+ }
+diff --git a/sdk/platform/opxy-1.2.1/registration.cpp b/sdk/platform/opxy-1.2.1/registration.cpp
+index 03a7a2be..05d7497f 100644
+--- a/sdk/platform/opxy-1.2.1/registration.cpp
++++ b/sdk/platform/opxy-1.2.1/registration.cpp
+@@ -133,3 +133,20 @@ int name_matches(const Record& r, const StockString* string) {
+     return 1;
+ }
+ }}}
++
++// Found Motive patch (Looper 004a): the looper's state mirror (opxy/looper_mirror.hpp),
++// here because every build links this unit. Audio board only; zero until a looper writes it.
++#include <opxy/looper_mirror.hpp>
++volatile opxy::u32 sdk_fm_looper_mirror[opxy::looper_mirror::words];
++// Found Motive patch (Looper 004d): the same layout on the screen board, filled by the
++// looper extension's GUI tick from the audio side's state file (the card route), and
++// read by the Looper screen when no audio snapshot arrives. Screen board only.
++volatile opxy::u32 sdk_fm_looper_gui[opxy::looper_mirror::gui_words];
++// Found Motive patch (Looper 004g): the Looper screen's frame count and the state it
++// draws (opxy/looper_mirror.hpp), so the looper extension's GUI tick knows its page
++// is showing and what each loop is doing. Screen board.
++volatile opxy::u32 sdk_fm_looper_screen[opxy::looper_mirror::screen_words];
++// Found Motive patch (Looper 004e): which project is open (opxy/looper_project.hpp).
++// Screen board only, kept by the project save and load hooks (project_companion.cpp).
++#include <opxy/looper_project.hpp>
++opxy::looper_project::Shared sdk_fm_project;
+diff --git a/sdk/platform/opxy-1.2.1/synth_controls.cpp b/sdk/platform/opxy-1.2.1/synth_controls.cpp
+index af0d91fe..a8901bc5 100644
+--- a/sdk/platform/opxy-1.2.1/synth_controls.cpp
++++ b/sdk/platform/opxy-1.2.1/synth_controls.cpp
+@@ -27,6 +27,9 @@ const char* sdk_synth_title(opxy::u32, opxy::u32) __asm__("sdk_synth_title");
+ opxy::u32 (*sdk_aux_engine)(opxy::u32) = nullptr;
+ bool (*sdk_aux_owns_page)(opxy::u32) = nullptr;
+ bool (*sdk_control_turn)(opxy::u32, opxy::u32, const opxy::i32*) = nullptr;
++// Found Motive patch (Looper 004h): an extension's taker for unshifted engine-page turns
++// on tracks 1-8 (opxy/looper_mirror.hpp, engine_turn), offered before anything else.
++bool (*sdk_fm_engine_turn)(opxy::u32, opxy::u32, opxy::i32) = nullptr;
+ void (*sdk_player_press)(opxy::u32) = nullptr;
+ 
+ namespace {
+@@ -432,6 +435,15 @@ u32 sdk_param_steps(u32 track, u32 index, u32* scale) {
+ // encoders, so an owned synth's position edits the parameter it shows.
+ u32 sdk_synth_turn(u32 project, u32 track, u32 index, u32 event) {
+     Track* t;
++    // Found Motive patch (Looper 004h): the Looper screen's turns (the event's step
++    // sign with its detents, 1..8, as sdk_control_turn_offer reads them). Not with a
++    // step held (stock's locks keep those).
++    if (sdk_fm_engine_turn && event && index < opxy::page_controls && track < kTracks && word(kInstrumentPage) == 0 && !step_held()) {
++        const opxy::i32* e = reinterpret_cast<const opxy::i32*>(event);
++        opxy::i32 detents = e[1] < 0 ? -e[1] : e[1];
++        detents = detents < 1 ? 1 : detents > 8 ? 8 : detents;
++        if (sdk_fm_engine_turn(track, index, e[0] > 0 ? detents : e[0] < 0 ? -detents : 0)) return 1;
++    }
+     // The instrument controller maps Shift's engine-page row to slots 4..7.
+     // Reinterpret it as fine editing of the same visible position, including
+     // an alternate selected by a click. Other pages keep stock routing.
+diff --git a/sdk/platform/opxy-1.2.1/synth_controls.hpp b/sdk/platform/opxy-1.2.1/synth_controls.hpp
+index cc778f9c..ae5e6e05 100644
+--- a/sdk/platform/opxy-1.2.1/synth_controls.hpp
++++ b/sdk/platform/opxy-1.2.1/synth_controls.hpp
+@@ -136,6 +136,7 @@ extern bool (*sdk_aux_owns_page)(opxy::u32) __asm__("sdk_aux_owns_page");
+ // to the track's control machine; true when it took it. The control service's
+ // GUI tick fills it in; null without it.
+ extern bool (*sdk_control_turn)(opxy::u32 track, opxy::u32 slot, const opxy::i32* event) __asm__("sdk_control_turn");
++extern bool (*sdk_fm_engine_turn)(opxy::u32 track, opxy::u32 position, opxy::i32 steps) __asm__("sdk_fm_engine_turn");
+ // An encoder click on the note-player page, encoder 0..3: set when a player's
+ // page registers (players.cpp), null in builds without a player. It switches a
+ // paged player's page or counts another player's click.
+diff --git a/tests/fixtures/live_input.cpp b/tests/fixtures/live_input.cpp
+index 6586b248..069cd347 100644
+--- a/tests/fixtures/live_input.cpp
++++ b/tests/fixtures/live_input.cpp
+@@ -12,6 +12,8 @@ u32 page, shift, project_state[2] = {1, 0};
+ u32 manual_scale[3] = {0, 0, 0}, resolved_scale[3] = {2, 0, 1};
+ u32 gui_word, audio_word, writes, reset_count, process_count, audio_values[4];
+ bool extra_installed;
++u32 audio_bpm_bits, ticks96;
++unsigned char playing_bytes[2];
+ u32 tilt_menu_count, tilt_turn_count;
+ live_input::Parameters audio_parameters;
+ i32 input_block[128];
+@@ -25,6 +27,9 @@ void publish(u32 parameters, u32 track, u32 index, i32 value) {
+ }
+ }
+ 
++// The audio clock's cached tempo (the data symbol stock_audio_tempo, stock.hpp): 120 BPM.
++extern "C" const volatile opxy::u32 stock_audio_tempo[2] __asm__("stock_audio_tempo") = {0x42f00000u, 0};
++
+ opxy::platform::Address opxy::platform::host_stock_address(Address address) {
+     switch (address) {
+     case kSelectedTrack: return reinterpret_cast<Address>(&selected_track_byte);
+@@ -44,6 +49,10 @@ opxy::platform::Address opxy::platform::host_stock_address(Address address) {
+     case 0x84eab39c + (12 * 58 + 57) * 4: return reinterpret_cast<Address>(&audio_word);
+     case 0x8d5acea8: return reinterpret_cast<Address>(&publish);
+     case 0x11903600: return reinterpret_cast<Address>(input_block);
++    case 0x84c69824: return reinterpret_cast<Address>(&audio_bpm_bits);
++    case 0x860c9b39: return reinterpret_cast<Address>(&playing_bytes[0]);
++    case 0x860c9b3a: return reinterpret_cast<Address>(&playing_bytes[1]);
++    case 0x86bd0080: return reinterpret_cast<Address>(&ticks96);
+     default: bad = true; return 0;
+     }
+ }
+@@ -82,6 +91,8 @@ bool sdk_input_monitor_turn(u32 encoder, const i32*) {
+ }
+ void sdk_aux_machine_menu() { ++aux_menu_count; }
+ u32 sdk_aux_machine_turn(u32, u32, u32) { return 0; }
++opxy::u32 sdk_live_input_button() { return 0; }
++opxy::u32 sdk_live_input_bank() { return 0; }
+ void sdk_live_input_reset() { ++reset_count; }
+ void sdk_live_input_process(opxy::i32* buffer) {
+     bad |= buffer != input_block;
+diff --git a/tests/fixtures/live_input_bank.cpp b/tests/fixtures/live_input_bank.cpp
+new file mode 100644
+index 00000000..9fe25ff7
+--- /dev/null
++++ b/tests/fixtures/live_input_bank.cpp
+@@ -0,0 +1,178 @@
++// Found Motive patch over #424: banked rows and a second button source (Looper 003).
++#include <live_input_menu.cpp>
++#include <live_input_stock.cpp>
++#include <aux_menu.cpp>
++
++#define CHECK(value) do { if (!(value)) return __LINE__; } while (false)
++namespace {
++using namespace opxy;
++using namespace opxy::platform;
++u8 selected_track_byte, manual_flags[9], resolved_flags[9];
++u32 page, shift, project_state[2] = {1, 0};
++u32 manual_scale[3] = {0, 0, 0}, resolved_scale[3] = {2, 0, 1};
++u32 gui_word, audio_word, writes, prepares;
++u32 held_key[20];
++u32 audio_bpm_bits = 0x42f00000u, ticks96 = 777;  // 120.0 BPM
++unsigned char playing_bytes[2] = {1, 0};
++live_input::Parameters audio_parameters;
++i32 input_block[128];
++bool bad;
++u32 held() { return shift; }
++u32 held_list(u32 key) { return key < 20 ? held_key[key] : 0; }
++u32 clock_us;
++void fake_clock(u32* time) { time[0] = clock_us; time[1] = 0; }
++volatile unsigned short project_tempo = 1200;   // 120.0 BPM, as stock's tempo display reads it
++const volatile unsigned short* tempo_pointer() { return &project_tempo; }
++void publish(u32 parameters, u32 track, u32 index, i32 value) {
++    bad |= parameters != 0x86bd027c || track != 12 || index != 57;
++    gui_word = static_cast<u32>(value);
++    ++writes;
++}
++}
++
++// The audio clock's cached tempo (the data symbol stock_audio_tempo, stock.hpp): 120 BPM.
++extern "C" const volatile opxy::u32 stock_audio_tempo[2] __asm__("stock_audio_tempo") = {0x42f00000u, 0};
++
++opxy::platform::Address opxy::platform::host_stock_address(Address address) {
++    switch (address) {
++    case kSelectedTrack: return reinterpret_cast<Address>(&selected_track_byte);
++    case 0x0801eae4: return reinterpret_cast<Address>(&page);
++    case 0x8d51f184: return reinterpret_cast<Address>(&held);
++    case 0x8d5b7d7c: return reinterpret_cast<Address>(&held_list);
++    case 0x840a0524: return reinterpret_cast<Address>(&project_state[0]);
++    case 0x840a0528: return reinterpret_cast<Address>(&project_state[1]);
++    case 0x84eb5584: return reinterpret_cast<Address>(&manual_flags[0]);
++    case 0x84eb558c: return reinterpret_cast<Address>(&manual_flags[8]);
++    case 0x84eb55f8: return reinterpret_cast<Address>(&manual_scale[0]);
++    case 0x84eb5600: return reinterpret_cast<Address>(&manual_scale[2]);
++    case 0x860bf520: return reinterpret_cast<Address>(&resolved_flags[0]);
++    case 0x860bf528: return reinterpret_cast<Address>(&resolved_flags[8]);
++    case 0x860bf594: return reinterpret_cast<Address>(&resolved_scale[0]);
++    case 0x860bf59c: return reinterpret_cast<Address>(&resolved_scale[2]);
++    case 0x86bd027c + 0x4080 + (12 * 58 + 57) * 4: return reinterpret_cast<Address>(&gui_word);
++    case 0x84eab39c + (12 * 58 + 57) * 4: return reinterpret_cast<Address>(&audio_word);
++    case 0x8d5acea8: return reinterpret_cast<Address>(&publish);
++    case 0x11903600: return reinterpret_cast<Address>(input_block);
++    case 0x84c69824: return reinterpret_cast<Address>(&audio_bpm_bits);
++    case 0x860c9b39: return reinterpret_cast<Address>(&playing_bytes[0]);
++    case 0x860c9b3a: return reinterpret_cast<Address>(&playing_bytes[1]);
++    case 0x86bd0080: return reinterpret_cast<Address>(&ticks96);
++    case 0x8d5be3a0: return reinterpret_cast<Address>(&fake_clock);
++    case 0x8d584210: return reinterpret_cast<Address>(&tempo_pointer);
++    default: bad = true; return 0;
++    }
++}
++
++namespace {
++constexpr const char* slot_labels[] = {"1", "2", "3", "4"};
++constexpr const char* bar_labels[] = {"1", "2", "4", "8", "16"};
++constexpr const char* level_labels[] = {"0", "1", "2", "3"};
++constexpr const char* mode_labels[] = {"a", "b"};
++constexpr live_input::Controls bank_controls = {
++    {{"loop", slot_labels, 4, 0}, {"bars", bar_labels, 5, 1}, {"level", level_labels, 4, 3}, {"mode", mode_labels, 2, 0}},
++    "m1 > loop", "m1 > more"};
++static_assert(live_input::valid_controls(bank_controls) && live_input::bank_fits(bank_controls, 0), "banked controls are valid");
++}
++const opxy::live_input::Controls* sdk_live_input_controls() { return &bank_controls; }
++opxy::u32 sdk_live_input_button() { return 4; }
++opxy::u32 sdk_live_input_bank() { return live_input::bank_word(0, (1u << 1) | (1u << 2)); }
++bool sdk_input_monitor_menu() { return false; }
++bool sdk_input_monitor_turn(u32, const i32*) { return false; }
++void sdk_aux_machine_menu() {}
++u32 sdk_aux_machine_turn(u32, u32, u32) { return 0; }
++void sdk_live_input_reset() {}
++void sdk_live_input_process(opxy::i32*) {}
++void sdk_live_input_prepare(const live_input::Parameters& values) { audio_parameters = values; ++prepares; }
++
++namespace {
++void tick() { sdk_live_input_publish(); audio_word = gui_word; sdk_live_input_rendered(0x40000000u); sdk_live_input_finish(); }
++const i32 up[1] = {1}, down[1] = {-1};
++}
++
++int main() {
++    selected_track_byte = 12;
++    tick();
++    CHECK(audio_parameters.choices[0] == 0 && audio_parameters.choices[1] == 1 && audio_parameters.choices[2] == 3);
++    // Shift turns on page one (encoder index 1 is row 0, 2 row 1, 3 row 2; 0 has none).
++    shift = 1;
++    CHECK(!sdk_live_input_turn(0, up));
++    CHECK(sdk_live_input_turn(2, up) && sdk_live_input_turn(2, up));   // loop 1: 8 bars
++    CHECK(sdk_live_input_turn(3, down));                               // level 2
++    tick();
++    CHECK(audio_parameters.choices[1] == 3 && audio_parameters.choices[2] == 2);
++    // The bank row to loop 2: its rows start at their initial values.
++    CHECK(sdk_live_input_turn(1, up));
++    tick();
++    CHECK(audio_parameters.choices[0] == 1 && audio_parameters.choices[1] == 1 && audio_parameters.choices[2] == 3);
++    CHECK(sdk_live_input_turn(2, up));   // loop 2: 4 bars
++    tick();
++    // Back to loop 1: its 8 bars and level 2 return.
++    CHECK(sdk_live_input_turn(1, down));
++    tick();
++    CHECK(audio_parameters.choices[0] == 0 && audio_parameters.choices[1] == 3 && audio_parameters.choices[2] == 2);
++    // The second page's unbanked row is shared by every loop.
++    CHECK(sdk_live_input_toggle_page() && sdk_live_input_turn(0, up));
++    tick();
++    CHECK(audio_parameters.choices[3] == 1);
++    CHECK(sdk_live_input_toggle_page());
++    shift = 0;
++    // step_bank from an extension: clamped at both ends, with the banks kept.
++    CHECK(live_input::step_bank(1) == 1);
++    tick();
++    CHECK(audio_parameters.choices[1] == 2 && live_input::choice(1) == 2);
++    CHECK(live_input::step_bank(9) == 3 && live_input::step_bank(-9) == 0);
++    tick();
++    CHECK(audio_parameters.choices[1] == 3 && live_input::choice(0) == 0);
++    // The second button source works from any track: press, hold, release.
++    selected_track_byte = 3;
++    const u32 before = audio_parameters.presses;
++    live_input::button(true);
++    tick();
++    CHECK(audio_parameters.held == 1 && audio_parameters.presses == ((before + 1) & 7u));
++    tick();
++    CHECK(audio_parameters.presses == ((before + 1) & 7u));
++    live_input::button(false);
++    tick();
++    CHECK(audio_parameters.held == 0 && audio_parameters.presses == ((before + 1) & 7u));
++    // The encoder still counts on Aux 5, and both together are one press.
++    selected_track_byte = 12;
++    held_key[13] = 1;
++    live_input::button(true);
++    tick();
++    live_input::button(false);
++    tick();
++    held_key[13] = 0;
++    tick();
++    CHECK(audio_parameters.presses == ((before + 2) & 15u) && audio_parameters.held == 0);
++    // Side frames (Looper 003d): the bars row's all-ones field marks them, the
++    // other 15 choice bits carry the payload, and the audio side keeps the choices.
++    CHECK(audio_parameters.side == 0 && live_input::side_bits() == 15);
++    CHECK(!live_input::side(1u << 15));
++    const live_input::Parameters choices_before = audio_parameters;
++    CHECK(live_input::side(0x5a5bu));
++    CHECK(!live_input::side(1));   // one at a time
++    audio_word = gui_word; sdk_live_input_rendered(0x40000000u); sdk_live_input_finish();
++    CHECK(audio_parameters.side == (0x80000000u | 0x5a5bu));
++    for (u32 r = 0; r < live_input::row_count; ++r) CHECK(audio_parameters.choices[r] == choices_before.choices[r]);
++    // A press during a side frame still arrives.
++    live_input::button(true);
++    tick();
++    CHECK(audio_parameters.side == (0x80000000u | 0x5a5bu) && audio_parameters.held == 1 &&
++          audio_parameters.presses == ((before + 3) & 7u));
++    live_input::button(false);
++    // Two GUI ticks and 8 ms later the choices come back.
++    clock_us += 9000;
++    tick();
++    CHECK(audio_parameters.side == 0 && audio_parameters.held == 0);
++    for (u32 r = 0; r < live_input::row_count; ++r) CHECK(audio_parameters.choices[r] == choices_before.choices[r]);
++    CHECK(live_input::side(0));
++    tick();
++    CHECK(audio_parameters.side == 0x80000000u);
++    // The GUI's own transport, tick word included.
++    u32 bpm = 0, ticks = 0;
++    bool on = false;
++    live_input::gui_transport(bpm, on, ticks);
++    CHECK(on && ticks == 777 && bpm == 1200);
++    CHECK(!bad);
++    return 0;
++}
+diff --git a/tests/fixtures/live_input_button.cpp b/tests/fixtures/live_input_button.cpp
+new file mode 100644
+index 00000000..c268294b
+--- /dev/null
++++ b/tests/fixtures/live_input_button.cpp
+@@ -0,0 +1,131 @@
++// Found Motive patch over #424: a declared live input button and the transport.
++#include <live_input_menu.cpp>
++#include <live_input_stock.cpp>
++#include <aux_menu.cpp>
++
++#define CHECK(value) do { if (!(value)) return __LINE__; } while (false)
++namespace {
++using namespace opxy;
++using namespace opxy::platform;
++u8 selected_track_byte, manual_flags[9], resolved_flags[9];
++u32 page, shift, project_state[2] = {1, 0};
++u32 manual_scale[3] = {0, 0, 0}, resolved_scale[3] = {2, 0, 1};
++u32 gui_word, audio_word, writes, prepares;
++u32 held_key[20];
++u32 audio_bpm_bits = 0x42f00000u, ticks96 = 777;  // 120.0 BPM
++unsigned char playing_bytes[2] = {1, 0};
++live_input::Parameters audio_parameters;
++i32 input_block[128];
++bool bad;
++u32 held() { return shift; }
++u32 held_list(u32 key) { return key < 20 ? held_key[key] : 0; }
++void publish(u32 parameters, u32 track, u32 index, i32 value) {
++    bad |= parameters != 0x86bd027c || track != 12 || index != 57;
++    gui_word = static_cast<u32>(value);
++    ++writes;
++}
++}
++
++// The audio clock's cached tempo (the data symbol stock_audio_tempo, stock.hpp): 120 BPM.
++extern "C" const volatile opxy::u32 stock_audio_tempo[2] __asm__("stock_audio_tempo") = {0x42f00000u, 0};
++
++opxy::platform::Address opxy::platform::host_stock_address(Address address) {
++    switch (address) {
++    case kSelectedTrack: return reinterpret_cast<Address>(&selected_track_byte);
++    case 0x0801eae4: return reinterpret_cast<Address>(&page);
++    case 0x8d51f184: return reinterpret_cast<Address>(&held);
++    case 0x8d5b7d7c: return reinterpret_cast<Address>(&held_list);
++    case 0x840a0524: return reinterpret_cast<Address>(&project_state[0]);
++    case 0x840a0528: return reinterpret_cast<Address>(&project_state[1]);
++    case 0x84eb5584: return reinterpret_cast<Address>(&manual_flags[0]);
++    case 0x84eb558c: return reinterpret_cast<Address>(&manual_flags[8]);
++    case 0x84eb55f8: return reinterpret_cast<Address>(&manual_scale[0]);
++    case 0x84eb5600: return reinterpret_cast<Address>(&manual_scale[2]);
++    case 0x860bf520: return reinterpret_cast<Address>(&resolved_flags[0]);
++    case 0x860bf528: return reinterpret_cast<Address>(&resolved_flags[8]);
++    case 0x860bf594: return reinterpret_cast<Address>(&resolved_scale[0]);
++    case 0x860bf59c: return reinterpret_cast<Address>(&resolved_scale[2]);
++    case 0x86bd027c + 0x4080 + (12 * 58 + 57) * 4: return reinterpret_cast<Address>(&gui_word);
++    case 0x84eab39c + (12 * 58 + 57) * 4: return reinterpret_cast<Address>(&audio_word);
++    case 0x8d5acea8: return reinterpret_cast<Address>(&publish);
++    case 0x11903600: return reinterpret_cast<Address>(input_block);
++    case 0x84c69824: return reinterpret_cast<Address>(&audio_bpm_bits);
++    case 0x860c9b39: return reinterpret_cast<Address>(&playing_bytes[0]);
++    case 0x860c9b3a: return reinterpret_cast<Address>(&playing_bytes[1]);
++    case 0x86bd0080: return reinterpret_cast<Address>(&ticks96);
++    default: bad = true; return 0;
++    }
++}
++
++const opxy::live_input::Controls* sdk_live_input_controls() {
++    static const char* bars[] = {"free", "1", "2", "4"};
++    static const live_input::Controls controls = {{{"bars", bars, 4, 3}}, nullptr, nullptr};
++    return &controls;
++}
++opxy::u32 sdk_live_input_button() { return 4; }
++opxy::u32 sdk_live_input_bank() { return 0; }
++bool sdk_input_monitor_menu() { return false; }
++bool sdk_input_monitor_turn(u32, const i32*) { return false; }
++void sdk_aux_machine_menu() {}
++u32 sdk_aux_machine_turn(u32, u32, u32) { return 0; }
++void sdk_live_input_reset() {}
++void sdk_live_input_process(opxy::i32*) {}
++void sdk_live_input_prepare(const live_input::Parameters& values) { audio_parameters = values; ++prepares; }
++
++namespace {
++void tick() { sdk_live_input_publish(); audio_word = gui_word; sdk_live_input_rendered(0x40000000u); sdk_live_input_finish(); }
++}
++
++int main() {
++    // Not on Aux 5: an encoder 4 press is not the button.
++    selected_track_byte = 3;
++    held_key[13] = 1;
++    sdk_live_input_publish();
++    CHECK(parameters(*sdk_live_input_controls(), gui_word, true).presses == 0 &&
++          parameters(*sdk_live_input_controls(), gui_word, true).held == 0);
++    const u32 base_writes = writes;
++    held_key[13] = 0;
++    selected_track_byte = 12;
++    // Encoder 4 (held-list key 13) on Aux 5 M1 without Shift: press, hold, release.
++    held_key[13] = 1;
++    tick();
++    CHECK(writes == base_writes + 1 && audio_parameters.held == 1 && audio_parameters.presses == 1 && audio_parameters.brain == 0);
++    tick();
++    CHECK(writes == base_writes + 1 && audio_parameters.presses == 1 && audio_parameters.held == 1);
++    held_key[13] = 0;
++    tick();
++    CHECK(audio_parameters.held == 0 && audio_parameters.presses == 1);
++    // The choice rows are unaffected: bars stays at its initial index.
++    CHECK(audio_parameters.choices[0] == 3);
++    // Another encoder, Shift held, or another page are not the button.
++    held_key[11] = 1; tick(); held_key[11] = 0;
++    CHECK(audio_parameters.presses == 1);
++    shift = 1; held_key[13] = 1; tick(); held_key[13] = 0; tick(); shift = 0;
++    CHECK(audio_parameters.presses == 1);
++    page = 1; held_key[13] = 1; tick(); held_key[13] = 0; tick(); page = 0;
++    CHECK(audio_parameters.presses == 1);
++    // Eight more presses wrap the 3-bit count.
++    for (u32 i = 0; i < live_input::button_presses; ++i) { held_key[13] = 1; tick(); held_key[13] = 0; tick(); }
++    CHECK(audio_parameters.presses == 1 && audio_parameters.held == 0);
++    // The command bit (003b): each command() flips it, beside the button, from any track.
++    CHECK(audio_parameters.command == 0);
++    selected_track_byte = 3;
++    CHECK(live_input::command() == 1);
++    tick();
++    CHECK(audio_parameters.command == 1 && audio_parameters.presses == 1 && audio_parameters.held == 0 &&
++          audio_parameters.choices[0] == 3);
++    CHECK(live_input::command() == 0);
++    tick();
++    CHECK(audio_parameters.command == 0 && audio_parameters.presses == 1);
++    selected_track_byte = 12;
++    // A transient live reset to 0 keeps the audio side's last settings.
++    audio_word = 0;
++    sdk_live_input_rendered(0x40000000u); sdk_live_input_finish();
++    CHECK(audio_parameters.presses == 1);
++    // The transport reaches the processor.
++    CHECK(audio_parameters.transport.bpm_x10 == 1200 && audio_parameters.transport.ticks96 == 777 &&
++          audio_parameters.transport.playing);
++    playing_bytes[0] = 0;
++    tick();
++    CHECK(!audio_parameters.transport.playing && !bad);
++}
+diff --git a/tests/test_extension_runtime.py b/tests/test_extension_runtime.py
+index 0815cafd..230bfddf 100644
+--- a/tests/test_extension_runtime.py
++++ b/tests/test_extension_runtime.py
+@@ -160,3 +160,19 @@ class Runtime(unittest.TestCase):
+             for name in ('stock_browser.hpp', 'live_input_menu.cpp', 'live_input_stock.cpp', 'aux_menu.cpp'):
+                 (folder / name).write_text((PLATFORM / name).read_text())
+         self.run_fixture('live_input', prepare)
++
++    def test_live_input_button_presses_and_transport_reach_audio(self):
++        # Found Motive patch over #424.
++        def prepare(folder):
++            map_stock(folder)
++            for name in ('stock_browser.hpp', 'live_input_menu.cpp', 'live_input_stock.cpp', 'aux_menu.cpp'):
++                (folder / name).write_text((PLATFORM / name).read_text())
++        self.run_fixture('live_input_button', prepare)
++
++    def test_live_input_banks_and_second_button_source(self):
++        # Found Motive patch over #424 (Looper 003).
++        def prepare(folder):
++            map_stock(folder)
++            for name in ('stock_browser.hpp', 'live_input_menu.cpp', 'live_input_stock.cpp', 'aux_menu.cpp'):
++                (folder / name).write_text((PLATFORM / name).read_text())
++        self.run_fixture('live_input_bank', prepare)
+diff --git a/tests/test_extensions.py b/tests/test_extensions.py
+index 9bb5a4af..7ba7dabd 100644
+--- a/tests/test_extensions.py
++++ b/tests/test_extensions.py
+@@ -170,7 +170,14 @@ class Extensions(unittest.TestCase):
+             self.assertIn('opxy::extensions::probe::prepare_input(parameters)', adapter)
+             self.assertIn('static_assert(opxy::live_input::valid_controls', adapter)
+             table = extensions.generate_collection(output, [configured]).read_text()
+-            self.assertIn('sdk_live_input_gui_tick() { sdk_live_input_publish(); }', table)
++            self.assertIn('sdk_live_input_gui_tick() { sdk_live_input_publish(); sdk_live_input_extension_tick(); }', table)
++            self.assertIn('void sdk_live_input_extension_tick() {  }', adapter)
++            # Found Motive patch (003b): "tick" runs the extension's input_tick() on GUI updates.
++            ticking = extensions.extension_at(folder.declare(live_input={'controls': True, 'button': 4, 'tick': True}))
++            self.assertIn('void sdk_live_input_extension_tick() { opxy::extensions::probe::input_tick(); }',
++                          extensions.generate_extension(output, ticking).read_text())
++            with self.assertRaisesRegex(ValueError, 'live_input tick is true or false'):
++                extensions.extension_at(folder.declare(live_input={'controls': True, 'tick': 1}))
+             with self.assertRaisesRegex(ValueError, 'Only one live input processor'):
+                 extensions.check_collection([probe, replace(probe, id='other', claims=(), actions=())])
+         ordinary = native.Collection([], [extensions.extension_at(PROBE)])
+diff --git a/tooling/extensions.py b/tooling/extensions.py
+index 7397a088..fee1d24a 100644
+--- a/tooling/extensions.py
++++ b/tooling/extensions.py
+@@ -245,6 +245,9 @@ class Extension:
+     live_input: bool = False
+     live_input_controls: bool = False
+     motion: bool = False
++    live_input_button: int = 0  # Found Motive patch over #424: Aux 5 M1 encoder 2..4 pressed as a button, or 0
++    live_input_bank: tuple = ()  # Found Motive patch: (bank row, banked rows), or ()
++    live_input_tick: bool = False  # Found Motive patch (003b): input_tick() on each GUI controller update
+ 
+     @property
+     def master_filter(self):
+@@ -276,9 +279,25 @@ def extension_at(folder):
+             'master_processor, drumline_page, sample_studio, capabilities, settings, live_input and motion')
+     name = data['id']
+     input_spec = data.get('live_input')
+-    input_controls = isinstance(input_spec, dict) and input_spec == {'controls': True} and input_spec['controls'] is True
++    input_controls = (isinstance(input_spec, dict) and input_spec.get('controls') is True and
++                      set(input_spec) <= {'controls', 'button', 'bank', 'tick'})
++    input_button = input_spec.get('button', 0) if input_controls else 0
++    bank_spec = input_spec.get('bank') if input_controls else None
++    input_bank = ()
++    if bank_spec is not None:
++        rows = bank_spec.get('rows') if isinstance(bank_spec, dict) else None
++        row = bank_spec.get('row') if isinstance(bank_spec, dict) else None
++        require(isinstance(bank_spec, dict) and set(bank_spec) == {'row', 'rows'} and type(row) is int and
++                0 <= row < 7 and isinstance(rows, list) and rows and all(type(r) is int and 0 <= r < 7 and r != row
++                                                                         for r in rows) and len(set(rows)) == len(rows),
++                'live_input bank is {"row": 0-6, "rows": [other rows 0-6]}')
++        input_bank = (row, tuple(rows))
+     require('live_input' not in data or input_spec is True or input_controls,
+             'live_input must be true or declare controls: true')
++    require(type(input_button) is int and 0 <= input_button <= 4 and input_button != 1,
++            'live_input button is encoder 2, 3 or 4 (encoder 1 clicks toggle stock monitoring)')
++    input_tick = input_spec.get('tick', False) if input_controls else False
++    require(type(input_tick) is bool, 'live_input tick is true or false')
+     motion = data.get('motion') is True
+     require('motion' not in data or motion and linked, 'motion must be true and requires extension.cpp')
+     require(isinstance(name, str) and NAME.fullmatch(name) and name not in RESERVED, f'{root}: invalid extension id')
+@@ -359,7 +378,8 @@ def extension_at(folder):
+     return Extension(name, root, tuple(data['claims']), tuple(data['actions']),
+                      {k: data[k] for k in TEXT_LIMITS if k in data}, master_filter, drumline_page,
+                      sample_studio, tuple(declared), linked, dict(settings),
+-                     input_spec is True or input_controls, input_controls, motion)
++                     input_spec is True or input_controls, input_controls, motion,
++                     live_input_button=input_button, live_input_bank=input_bank, live_input_tick=input_tick)
+ 
+ 
+ def drumline_page_of(name, value):
+@@ -509,8 +529,10 @@ def generate_collection(folder, extensions, control=False, samples=False, *, inp
+         publish = 'sdk_live_input_publish'
+         lines.append(f'extern "C" void {tick}() __asm__("{tick}");')
+         if any(e.live_input_controls for e in extensions):
++            own = 'sdk_live_input_extension_tick'
+             lines += [f'extern "C" void {publish}() __asm__("{publish}");',
+-                      f'void {tick}() {{ {publish}(); }}']
++                      f'extern "C" void {own}() __asm__("{own}");',
++                      f'void {tick}() {{ {publish}(); {own}(); }}']
+         else:
+             lines.append(f'void {tick}() {{}}')
+     checkpoint = any('checkpoint' in e.actions for e in extensions)
+@@ -597,7 +619,20 @@ def generate_extension(folder, extension):
+             out.write('extern "C" const opxy::live_input::Controls* sdk_live_input_controls() __asm__("sdk_live_input_controls");\n'
+                       'extern "C" void sdk_live_input_prepare(const opxy::live_input::Parameters&) __asm__("sdk_live_input_prepare");\n'
+                       f'const opxy::live_input::Controls* sdk_live_input_controls() {{ return {controls}; }}\n'
+-                      f'void sdk_live_input_prepare(const opxy::live_input::Parameters& parameters) {{ {prepare} }}\n')
++                      f'void sdk_live_input_prepare(const opxy::live_input::Parameters& parameters) {{ {prepare} }}\n'
++                      'extern "C" opxy::u32 sdk_live_input_button() __asm__("sdk_live_input_button");\n'
++                      f'opxy::u32 sdk_live_input_button() {{ return {extension.live_input_button}u; }}\n'
++                      'extern "C" opxy::u32 sdk_live_input_bank() __asm__("sdk_live_input_bank");\n')
++            if extension.live_input_bank:
++                row, rows = extension.live_input_bank
++                out.write(f'static_assert(opxy::live_input::bank_fits({namespace}::input_controls, {row}u), '
++                          '"The live input bank row needs 1 to 8 choices");\n'
++                          f'opxy::u32 sdk_live_input_bank() {{ return opxy::live_input::bank_word({row}u, 0x{sum(1 << r for r in rows):x}u); }}\n')
++            else:
++                out.write('opxy::u32 sdk_live_input_bank() { return 0u; }\n')
++            tick = f'{namespace}::input_tick();' if extension.live_input_tick else ''
++            out.write('extern "C" void sdk_live_input_extension_tick() __asm__("sdk_live_input_extension_tick");\n'
++                      f'void sdk_live_input_extension_tick() {{ {tick} }}\n')
+     if extension.master_processor is not None:
+         legacy = 'master_filter' in document(extension.root/'extension.json')
+         symbol = 'sdk_extension_' + extension.id + '_processor'

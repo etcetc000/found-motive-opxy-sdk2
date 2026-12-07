@@ -1,0 +1,52 @@
+#include "../display.cpp"
+#include <cstdio>
+
+// The orbit is the plain circle at zero Drive, bends with Drive, swells on a
+// note, settles while held, returns to rest after release, and holds still
+// under reduced motion.
+static int fail(const char* m) { std::printf("FAIL %s\n", m); return 1; }
+static long bent(const phase::Frame& f) {
+    long d = 0;
+    for (unsigned i = 0; i < phase::Frame::point_count; ++i) {
+        const long e = f.paths[0].points[i].y - f.paths[1].points[i].y;
+        d += e < 0 ? -e : e;
+    }
+    return d;
+}
+int main() {
+    phase::DisplayState state{};
+    phase::Frame frame{};
+    opxy::draw::Input input{};
+    input.slots[0] = 0; input.slots[1] = 1073741824; input.slots[2] = 1503238553; input.slots[3] = 0;
+    input.elapsed = 20;
+    phase::display_reset(state);
+    phase::display(state, input, frame);
+    if (!opxy::draw::valid(frame)) return fail("phase frame");
+    const long plain = bent(frame);
+    if (plain > 64 * 32) return fail("circle at zero drive");
+    input.slots[0] = 2147483647; input.slots[1] = 214748364;
+    phase::display(state, input, frame);
+    const long driven = bent(frame);
+    if (driven < plain + 64 * 2048) return fail("drive bends");
+    const opxy::i32 rest_x = frame.paths[0].points[0].x;
+    input.note_serial = 1; input.held_notes = 1;
+    phase::display(state, input, frame);
+    if (state.pulse < 60000 || frame.paths[0].points[0].x <= rest_x) return fail("note swell");
+    for (int i = 0; i < 100; ++i) phase::display(state, input, frame);
+    if (state.pulse < 20000 || state.pulse > 23700) return fail("held settle");
+    input.held_notes = 0; input.note_off_serial = 1;
+    for (int i = 0; i < 100; ++i) phase::display(state, input, frame);
+    if (state.pulse != 0) return fail("release rest");
+    for (int k = 0; k < 16; ++k) {
+        for (int j = 0; j < 4; ++j) input.slots[j] = (k >> j & 1) ? 2147483647 : 0;
+        input.note_serial++;
+        phase::display(state, input, frame);
+        if (!opxy::draw::valid(frame)) return fail("extreme frame");
+    }
+    input.reduced_motion = 1;
+    const opxy::u32 spin = state.spin;
+    phase::display(state, input, frame);
+    if (state.spin != spin || state.pulse || !opxy::draw::valid(frame)) return fail("reduced motion");
+    std::printf("phase screen ok (bend %ld vs %ld)\n", driven, plain);
+    return 0;
+}

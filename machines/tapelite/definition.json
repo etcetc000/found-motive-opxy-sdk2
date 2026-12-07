@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "tapelite",
+  "name": "FM Loop",
+  "deviceName": "fm loop",
+  "parameters": [
+    {"id": "size", "label": "Size", "default": 0.36,
+     "mapping": {"kind": "enum", "labels": ["1:16", "1:8", "1 beat", "2 beats", "1 bar", "2 bars", "4 bars"]}, "display": "enum"},
+    {"id": "pattern", "label": "Pattern", "default": 0.3,
+     "mapping": {"kind": "enum", "labels": ["off", "hold", "alt", "3 on 1", "1 on 3", "2 on 2", "push", "gallop"]}, "display": "enum"},
+    {"id": "decay", "label": "Decay", "default": 1,
+     "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "level", "label": "Level", "default": 1,
+     "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "dry", "label": "Dry", "default": 0,
+     "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"}
+  ],
+  "presets": {},
+  "resources": {"bufferBytes": 352800, "transport": 1}
+}

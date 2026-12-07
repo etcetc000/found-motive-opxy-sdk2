@@ -1,0 +1,13 @@
+{
+  "extensions": [
+    {
+      "id": "looper",
+      "kind": "extension",
+      "maintainer": "KieranWS",
+      "status": "reserved",
+      "repository": "https://github.com/KieranWS/found-motive-opxy",
+      "tag": "v0.56.0",
+      "path": "extensions/looper"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+#include "../display.cpp"
+#include <cstdio>
+
+// The ring is still before a note, rings after one, settles with Decay (slower
+// at high Decay), and holds still under reduced motion.
+static opxy::i32 spread(const piano::Frame& f) {
+    opxy::i32 lo = 1 << 30, hi = 0;
+    for (unsigned i = 0; i < piano::Frame::point_count; ++i) {
+        const opxy::i32 x = f.paths[0].points[i].x, y = f.paths[0].points[i].y;
+        const opxy::i32 r = static_cast<opxy::i32>(__builtin_sqrt(double(x) * x + double(y) * y));
+        if (r < lo) lo = r;
+        if (r > hi) hi = r;
+    }
+    return hi - lo;
+}
+static int fail(const char* m) { std::printf("FAIL %s\n", m); return 1; }
+static opxy::i32 ring_after(opxy::i32 decay, int frames) {
+    piano::DisplayState s{};
+    piano::Frame f{};
+    opxy::draw::Input in{};
+    in.slots[0] = 1073741824; in.slots[1] = decay; in.slots[3] = 1503238553;
+    in.elapsed = 20; in.held_notes = 1;
+    piano::display_reset(s);
+    piano::display(s, in, f);
+    in.note_serial = 1;
+    for (int i = 0; i < frames; ++i) piano::display(s, in, f);
+    return s.ring;
+}
+int main() {
+    piano::DisplayState state{};
+    piano::Frame frame{};
+    opxy::draw::Input input{};
+    input.slots[0] = 1073741824; input.slots[1] = 1288490188; input.slots[2] = 644245094; input.slots[3] = 1503238553;
+    input.elapsed = 20;
+    piano::display_reset(state);
+    piano::display(state, input, frame);
+    if (!opxy::draw::valid(frame)) return fail("piano frame");
+    const opxy::i32 rest = spread(frame);
+    input.note_serial = 1; input.held_notes = 1;
+    piano::display(state, input, frame);
+    if (!opxy::draw::valid(frame) || state.ring < 60000 || !state.hammer) return fail("strike");
+    opxy::i32 most = 0;
+    for (int i = 0; i < 10; ++i) { piano::display(state, input, frame); if (spread(frame) > most) most = spread(frame); }
+    if (most < rest + 2 * opxy::draw::unit) return fail("ring motion");
+    const opxy::i32 short_ring = ring_after(0, 50), long_ring = ring_after(2147483647, 50);
+    if (!(short_ring < long_ring)) return fail("decay order");
+    // Bounds hold at every extreme.
+    for (int k = 0; k < 16; ++k) {
+        for (int j = 0; j < 4; ++j) input.slots[j] = (k >> j & 1) ? 2147483647 : 0;
+        input.note_serial++;
+        piano::display(state, input, frame);
+        if (!opxy::draw::valid(frame)) return fail("extreme frame");
+    }
+    input.reduced_motion = 1;
+    const opxy::u32 swing = state.swing;
+    piano::display(state, input, frame);
+    if (state.swing != swing || state.ring || !opxy::draw::valid(frame)) return fail("reduced motion");
+    std::printf("piano screen ok (rest %d, ringing %d Q10 px; 1 s ring short %d long %d)\n", rest, most, short_ring, long_ring);
+    return 0;
+}

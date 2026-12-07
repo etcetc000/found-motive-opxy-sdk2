@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "groovekit",
+  "name": "FM GKit",
+  "deviceName": "fm gkit",
+  "press": "page",
+  "parameters": [
+    {"id": "style", "label": "Style", "default": 0, "mapping": {"kind": "enum", "labels": ["hiphop", "alt", "rnb", "rock", "regton", "latin", "funk", "hh shot", "altshot", "rnbshot", "rk shot", "rg shot", "la shot", "fk shot"]}, "display": "enum"},
+    {"id": "parts", "label": "Parts", "default": 0, "mapping": {"kind": "enum", "labels": ["all", "no hats", "no kick", "no perc", "kick sn", "no snr", "hat perc", "kick"]}, "display": "enum"},
+    {"id": "feel", "label": "Feel", "default": 0.5, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "human", "label": "Human", "default": 0.4, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "tone", "label": "Tone", "default": 0.5, "control": 0, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "punch", "label": "Punch", "default": 0.3, "control": 1, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "grit", "label": "Grit", "default": 0.15, "control": 2, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
+    {"id": "room", "label": "Room", "default": 0.25, "control": 3, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"}
+  ],
+  "presets": {},
+  "resources": {
+    "voiceBytes": 5588,
+    "voiceAlignment": 4,
+    "voiceCapacity": 6,
+    "sharedBytes": 4,
+    "outputPeakQ31": 1913400192,
+    "transport": 1,
+    "display": {"stateBytes": 84, "stateAlignment": 4, "paths": 2, "points": 16, "nodes": 66, "texts": 1, "palette": 6}
+  }
+}
