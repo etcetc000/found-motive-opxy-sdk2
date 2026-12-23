@@ -176,7 +176,7 @@
     },
     {
       "id": "fmconductor",
-      "kind": "synth",
+      "kind": "controller",
       "maintainer": "KieranWS",
       "status": "reserved",
       "repository": "https://github.com/KieranWS/found-motive-opxy",

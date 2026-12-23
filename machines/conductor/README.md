@@ -44,7 +44,7 @@ Pop, Night and Jazz.
 ## What you need
 
 Use Open-XY SDK 2 with held controller notes (Open-XY #886).
-This port uses the ID `fmconductor` to avoid a collision with another controller.
+The builder lists FM Conductor. This port uses the ID `fmconductor` to avoid a collision with another controller.
 It sends live notes to tracks 1 to 8. It cannot share Aux 4 with CV or Field Tape.
 
 Keep your Kit 056 firmware and projects. Test a copy on a build with compatible

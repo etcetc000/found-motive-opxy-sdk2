@@ -2,5 +2,6 @@
   "schema": 1,
   "sdk": "^2.0",
   "kind": "controller",
+  "title": "FM Conductor",
   "description": "Endless generative lofi: drums, bass, keys, melody, pad and texture on tracks 1-8, from aux track 12"
 }
