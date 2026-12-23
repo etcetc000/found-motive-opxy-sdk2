@@ -17,9 +17,10 @@ Each real entry needs, before it is ready:
    `reserved`, which is allowed while hardware evidence is pending.
 3. **Free IDs.** Two IDs are already taken in the catalog:
    `choir` (kristapskristaps) and `conductor` (mmockett). The drafts propose `fmchoir`
-   and `fmconductor`. **Changing an ID affects how saved projects find the machine.**
-   Check each machine's `definition.json` for its current ID. The folder name can differ.
-   Check the generated layout against Kit 056 before testing an older project copy.
+   and `fmconductor`. **Changing an ID changes how saved projects find the machine, and
+   it is a change from the Kit 056 build, so it has not been made in the source.** The
+   source folders and `definition.json` still say `choir` and `conductor`. Decide before
+   submitting.
 4. **Keywords.** One to five words from open-xy's keyword list. The ones here are
    suggestions only.
 
