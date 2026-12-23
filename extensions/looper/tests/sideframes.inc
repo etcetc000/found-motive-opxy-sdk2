@@ -93,8 +93,31 @@ void press_playing() {
     EXPECT(controls::record_with(g, 2), "001c: playing, E3 pressed: loop 3 records at the next bar and loops");
 }
 
+void press_during_clock() {
+    const auto original = fake::sender;
+    fake::sender = {};
+    const auto& controls = X::looper::input_controls;
+    msg::Decoder decoder{};
+    u32 choices[] = {1, 2, 15, 15, 2, 0, 1};
+    decoder.read(controls, controls.message(choices, 0), {});
+    fake::sender.side(3);
+    choices[0] = 3;
+    fake::sender.button(true);
+    const auto clock = decoder.read(controls, controls.message(choices, 0), {});
+    EXPECT(clock.side && clock.choices[0] == 1 && !clock.presses && !clock.held,
+           "the previous slot cannot receive a press during a clock message");
+    fake::sender.button(false);
+    fake::sender.tick(fake::sender.since + 10);
+    fake::sender.tick(fake::sender.since + 20);
+    EXPECT(!fake::sender.side(4), "a second clock message cannot displace a pending press");
+    const auto row = decoder.read(controls, controls.message(choices, 0), {});
+    EXPECT(!row.side && row.choices[0] == 3 && row.presses == 1 && !row.held,
+           "a quick press reaches the newly selected slot with its rows");
+    fake::sender = original;
+}
 void run() {
     coding();
+    press_during_clock();
     play_is_seen();
     press_stopped_then_play();
     press_playing();

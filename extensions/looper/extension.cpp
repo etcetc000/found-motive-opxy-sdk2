@@ -50,13 +50,18 @@
 
 namespace opxy { namespace extensions { namespace looper {
 namespace {
-// GUI only. The button and save bit travel even when a timing frame replaces the rows.
+// A new press must travel with the rows it acts on. A timing message can
+// otherwise deliver the press while the receiver still has the previous slot.
 struct Sender {
-    bool external, held, active;
+    bool external, held, active, row_due;
+    u32 published_switches;
     u32 presses, command_bit, payload, since, ticks, sent;
     void sample() {
         const bool down = external || looper_io::aux_button();
-        if (down && !held) presses = (presses + 1u) & 7u;
+        if (down && !held) {
+            presses = (presses + 1u) & 7u;
+            row_due = true;
+        }
         held = down;
     }
     void tick(u32 now) {
@@ -75,7 +80,7 @@ struct Sender {
         return command_bit;
     }
     bool side(u32 value) {
-        if (active || value >= ::looper::messages::payload_limit) return false;
+        if (active || row_due || value >= ::looper::messages::payload_limit) return false;
         active = true;
         payload = value;
         since = looper_io::now_ms();
@@ -336,11 +341,37 @@ void sidecar_job(u32) {
     if (!lp::sidecar_path(lp::shared().workspace_path, path, sizeof path)) return;   // no workspace seen yet
     if (!lp::bind<Pool>(path, r)) lp::shared().binding_failed = true;
 }
-// Which project is open (the companion hooks keep lp::shared()); a new project shows
-// only as stock's generation word moving with no load just before it.
-bool project_started, expect_swap, want_load;
-u32 loads_seen, renames_seen, generation_seen, last_load_ms, minted;
+// A deserialized project can still be rejected. Only change the open set
+// when stock activates the buffer. Do not keep a borrowed project path.
+bool project_started, want_load;
+u32 loads_seen, renames_seen, generation_seen, minted;
 const u32 kSwapMs = 10000;
+lp::Shared staged{};
+u32 staged_token, staged_at;
+bool staged_clock;
+void activate(u32 token) {
+    if (!token || staged_token != token) return;
+    worker::barrier();
+    auto& current = lp::shared();
+    staged.loads = current.loads + 1;
+    staged.renames = current.renames;
+    current = staged;
+    staged_token = 0;
+}
+void project_file(const ProjectFile& file) {
+    if (!file.path || !lp::ends_xy(file.path)) return;
+    if (file.saved) {
+        activate(file.token);
+        lp::saved<Pool>(lp::shared(), file.path, file.measured, file.bytes, file.crc);
+        return;
+    }
+    staged_token = 0;
+    staged_clock = false;
+    staged = lp::Shared{};
+    lp::loaded<Pool>(staged, file.path, file.measured, file.bytes, file.crc);
+    worker::barrier();
+    staged_token = file.token;
+}
 void project_tick(u32 now) {
     lp::Shared& p = lp::shared();
     const u32 generation = looper_io::project_generation();
@@ -351,28 +382,27 @@ void project_tick(u32 now) {
     if (!project_started) {
         project_started = true;
         generation_seen = generation;
-        loads_seen = 0;               // a load before this first tick (the workspace at boot) counts
+        loads_seen = 0;
         renames_seen = p.renames;
+    }
+    if (staged_token) {
+        if (!staged_clock) { staged_at = now; staged_clock = true; }
+        if (now - staged_at >= kSwapMs) staged_token = 0;
+        else activate(activeProjectToken());
     }
     if (p.loads != loads_seen) {
         loads_seen = p.loads;
         if (p.detached) looper_io::popup("loops: check workspace");
-        last_load_ms = now;
-        expect_swap = true;
+        want_load = true;
+    } else if (generation != generation_seen) {
+        staged_token = 0;
+        p.workspace_bytes = 0;
+        p.temporary = false;
+        p.key[0] = 0;
+        p.renamed_from[0] = 0;
         want_load = true;
     }
-    if (generation != generation_seen) {
-        generation_seen = generation;
-        if (expect_swap && now - last_load_ms < kSwapMs) expect_swap = false;   // that load's swap
-        else {   // a new project: no set until it is saved
-            p.workspace_bytes = 0;
-            p.temporary = false;
-            p.key[0] = 0;
-            p.renamed_from[0] = 0;
-            want_load = true;
-        }
-    }
-    if (expect_swap && now - last_load_ms >= kSwapMs) expect_swap = false;
+    generation_seen = generation;
     if (copy_pending && copy_done) {
         worker::barrier();
         copy_pending = false;
@@ -1161,7 +1191,7 @@ void queued_control(const Context&, const Control& control, const Actions& actio
         if (actions.notify) actions.notify(copy_failed ? "loops: retry Save As" : "copying loops, wait");
         return;
     }
-    if (gui_load != kLoadIdle || want_load) {   // 004e: the project's loops come first
+    if (staged_token || gui_load != kLoadIdle || want_load) {   // 004e: the project's loops come first
         const bool long_wait = gui_load == kLoadWaiting && looper_io::now_ms() - load_started >= kHintMs;
         if (actions.notify) actions.notify(long_wait ? "loading loops: is Aux 5 on?" : "loading loops, wait");
         return;
@@ -1391,7 +1421,7 @@ void input_tick(const live_input::PanelState& state) {
         looper_io::post(poll_job, command_bit);
     }
 }
-extern constexpr Hooks hooks = Hooks().with_queued_control(queued_control);
+extern constexpr Hooks hooks = Hooks().withProjectFile(project_file).with_queued_control(queued_control);
 u32 encode_input(const u32* rows, u32);
 constexpr live_input::Banks banks = {0, 6};
 extern constexpr live_input::Controls input_controls = {
@@ -1411,6 +1441,11 @@ static_assert(kSlot == 0 && kBars == 1 && kLevel == 2);
 u32 encode_input(const u32* rows, u32) {
     const u32 data = sender.active ? ::looper::messages::pack_side(input_controls, sender.payload)
                                    : ::looper::messages::pack_rows(input_controls, rows);
+    if (sender.active && sender.row_due) {
+        return data | sender.published_switches | (sender.command_bit << 22);
+    }
+    sender.row_due = false;
+    sender.published_switches = sender.flags() & ((1u << 22) - 1u);
     return data | sender.flags();
 }
 

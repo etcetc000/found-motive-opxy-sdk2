@@ -89,6 +89,9 @@ void poolFree(void* block) {
 u32 poolInUse() { return fake::base_in_use + fake::mine(); }
 void barrier() {}
 }}
+namespace opxy::extensions {
+u32 activeProjectToken() { return fake::generation; }
+}
 namespace opxy { namespace live_input {
 Transport audioTransport() { return {}; }
 void publishMessage() {}
@@ -1414,6 +1417,7 @@ void test_gui_transport() {
     p.choices[0] = 0; p.choices[1] = 2; p.choices[2] = 15; p.choices[3] = 15; p.choices[4] = 2; p.choices[5] = 0; p.choices[6] = 1;
     fake::rows[0] = 0;
     fake::gui_bpm = 900; fake::gui_playing = false; fake::gui_ticks = 0; fake::side_on = false;
+    fake::sender.row_due = false; // This isolated clock test injects decoded packets directly.
     const u32 ms0 = fake::ms + 100000;
     long long frames = 0, play_frame = -1;
     double gui_speed = 1.0;   // the sequencer's clock against the audio clock

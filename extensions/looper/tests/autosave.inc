@@ -134,6 +134,7 @@ void unnamed_and_new_projects() {
     const std::string before = name_in(song, 0);
     hook_load("/projects/other.xy");
     ++fake::generation;
+    fake::tick();
     const std::string other = key_now();
     for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) fake::tick(); fake::run(true); }
     hook_load("/projects/third.xy");
