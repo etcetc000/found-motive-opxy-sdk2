@@ -641,7 +641,10 @@ static opxy::u32 to_output_q8(opxy::u32 period_q8, opxy::u32 rate) {
     // period_q8 * 44100 / rate, split so the product stays in 32 bits.
     opxy::u32 q = period_q8 / rate;
     opxy::u32 r = period_q8 % rate;
-    return q * 44100u + mul32(r, 44100u).lo / rate;
+    // Half the product fits even at the loader's 192 kHz ceiling.
+    const opxy::u32 half = mul32(r, 22050u).lo;
+    const opxy::u32 whole = half / rate;
+    return q * 44100u + 2u * whole + (2u * (half - whole * rate) >= rate ? 1u : 0u);
 }
 
 static Grain* alloc_grain(Engine& e) {
@@ -1143,7 +1146,10 @@ const opxy::u32 kFreezeEmpty = 0, kFreezeRecording = 1, kFreezeValid = 2;
 static opxy::u32 output_length(opxy::u32 frames, opxy::u32 rate) {
     if (rate == 0 || rate == 44100u) return frames;
     const opxy::u32 q = frames / rate, r = frames % rate;
-    return q * 44100u + mul32(r, 44100u).lo / rate;
+    // Half the product fits even at the loader's 192 kHz ceiling.
+    const opxy::u32 half = mul32(r, 22050u).lo;
+    const opxy::u32 whole = half / rate;
+    return q * 44100u + 2u * whole + (2u * (half - whole * rate) >= rate ? 1u : 0u);
 }
 
 // Source frame to output index, same split.
@@ -1168,7 +1174,7 @@ static opxy::u32 freeze_length(const opxy::SampleView& sample) {
 const opxy::u32 kPitchReserveWords = 32768u;
 static opxy::u32 analysis_words(const opxy::SampleView& sample, opxy::u32 available = kAnalysisBudgetWords) {
     const opxy::u32 pitch = pitch_words(sample);
-    if (!pitch) return 0;
+    if (!pitch || sample.frames > kMaxFrames) return pitch;
     const opxy::u32 total = pitch + kFreezeHeader + (freeze_length(sample) + 1u) / 2u;
     const opxy::u32 room = available < kAnalysisBudgetWords ? available : kAnalysisBudgetWords;
     // A 20 s freeze (about 1.7 MiB) still fits beside the reserve.

@@ -270,7 +270,7 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
     const bool inside = end <= voice.sample.frames && end > begin;
     const opxy::u32 b_idx = output_index(begin, rate);
     opxy::u32 e_idx = inside ? output_index(end, rate) : 0u;
-    if (e_idx > len) e_idx = len;
+
     // A transpose (track, pad pitch, live pitch or a page 7 octave) plays
     // live: the formant-correct shift keeps the timing (README tradeoff).
     const bool can_shift = transpose == 0;
@@ -279,7 +279,7 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
     // made with (from the drum page). A small rounding difference between the
     // GUI and audio copies of those knobs still counts as a match.
     bool covered = head && vh[2] == kFreezeValid && vh[1] == freeze_key(t) && inside && vh[8] <= b_idx &&
-                   e_idx <= vh[3];
+                   end <= track[6] && e_idx <= len && e_idx <= vh[3];
     if (covered) {
         const opxy::i32 df = opxy::i32(vh[6]) - params.formant_cents;
         const opxy::i32 dm = opxy::i32(vh[7]) - opxy::i32(params.mix_q15 >> 8);
@@ -413,14 +413,19 @@ static unsigned append(char* dest, unsigned n, const char* text) {
 
 // Request only the settings that change the frozen sound.
 static void freeze_state(const Tune& t, const opxy::i32* live, opxy::DrumPanel& panel, char* state) {
-    if (!t.freeze) { append(state, 0, "Live"); return; }
+    static unsigned last, still, selection;
+    static opxy::SampleRefresh previous;
+    if (!t.freeze) { still = 0; append(state, 0, "Live"); return; }
     const Params params = params_from_tune(t, live);
     panel.request = opxy::SampleRefresh{{freeze_key(t), opxy::u32(params.formant_cents), params.mix_q15, 0}};
     bool same = true;
     for (unsigned i = 0; i < 4; ++i) same = same && panel.previous.values[i] == panel.request.values[i];
     const unsigned pc = same ? panel.progress : 0;
-    static unsigned last, still;
-    if (pc != last) still = 0;
+    bool changed = selection != panel.selection || pc != last;
+    for (unsigned i = 0; i < 4; ++i) changed = changed || previous.values[i] != panel.request.values[i];
+    selection = panel.selection;
+    previous = panel.request;
+    if (changed) still = 0;
     else if (still < 600u) ++still;
     last = pc;
     if (pc == 100) { append(state, 0, "Frozen"); return; }

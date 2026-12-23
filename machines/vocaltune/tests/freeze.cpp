@@ -324,6 +324,8 @@ int main() {
         check("caption Frz 0% for an unprepared sample", caption(vocaltune::pack_tune(pc), reg, lv) == "Frz 0%");
         for (int i = 0; i < 700; ++i) caption(vocaltune::pack_tune(pc), reg, lv);
         check("caption Error when nothing moves", caption(vocaltune::pack_tune(pc), reg, lv) == "Error");
+        ++status.selection;
+        check("new pad starts its own timeout", caption(vocaltune::pack_tune(pc), reg, lv) == "Frz 0%");
         status = completed;
         check("Error clears", caption(vocaltune::pack_tune(pc), reg, lv) == "Frozen");
         bool short_caps = std::strlen(panel.main) <= 8;
@@ -382,6 +384,16 @@ int main() {
     // Budget: with little room left the freeze is dropped but the pitch
     // words (tuning) are still asked for.
     {
+        const opxy::SampleView long_view = {pcm, 900000u, 44100u, 1};
+        check("a long sample never gets a partial freeze", vocaltune::analysis_words(long_view) ==
+              vocaltune::pitch_words(long_view));
+        for (unsigned rate : {44100u, 96000u, 176400u, 192000u}) {
+            bool exact = true;
+            for (unsigned f = 0; f < 1048576u; f += 13u)
+                exact = exact && vocaltune::output_index(f, rate) == f * 44100ull / rate;
+            check("high-rate indices stay exact", exact);
+        }
+        check("192 kHz remainder", vocaltune::output_length(120000, 192000) == 27562);
         const opxy::u32 w = vocaltune::analysis_words(view, 200000u / 4u);
         check("no room: pitch words only", w == vocaltune::pitch_words(view));
         check("room: freeze asked", vocaltune::analysis_words(view) > vocaltune::pitch_words(view));

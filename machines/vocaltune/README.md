@@ -42,7 +42,8 @@ longer match use the live engine. An existing live note stays live.
 Each sample has one pitch track and at most one render. Two pads that use
 the same file share the render. The SDK shares 2 MiB across all analyses.
 If a render leaves less than 128 KiB for pitch tracks, the machine asks
-for pitch data alone. In this case, Freeze shows `Error` and tuning stays
+for pitch data alone. Samples longer than 882,000 frames also stay live.
+The pitch track covers the first 882,000 frames. In this case, Freeze shows `Error` and tuning stays
 live. If pitch analysis is also unavailable, the pad uses dry playback.
 
 ## Migration and testing
