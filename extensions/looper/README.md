@@ -24,6 +24,11 @@ its loops. If the old project had no name, keep its set and the corresponding
 WAV files for manual recovery. A legacy reference without a checksum cannot
 prove ownership. Recording in a replacement workspace must not change the old set.
 
+Use a new project name for Save As. If a set or backup already exists at that
+destination, the recorder keeps the source and destination sets and displays
+**loops: use a new name**. The stock project file saves separately. Retry Save As
+with an unused name before you switch projects.
+
 A save writes a temporary file first. A failed close or rename stops publication.
 If power fails during a set replacement, the next load can restore the previous
 manifest from its `.bak` file. Keep that file with the recordings.
