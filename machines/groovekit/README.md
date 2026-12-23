@@ -1,5 +1,13 @@
 # FM GKit (groovekit)
 
+## SDK 2 migration
+
+Use an SDK build with synth transport support (Open-XY #884).
+Kit 056 used engine 201 and page 95. SDK 2 assigns these numbers at build time.
+Compare the layouts before you open a copy of a project. Keep the original project and firmware.
+If the assignments differ, select `groovekit` in a new project and restore your settings there.
+Check tempo, start position and pattern timing before you save.
+
 A sampled acoustic drum kit for the OP-XY, as an open-xy synth engine.
 
 - **Pattern mode:** each key loops a tempo locked two bar groove with a fill.

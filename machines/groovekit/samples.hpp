@@ -2,7 +2,7 @@
 // (Versilian Studios LLC and Karoryfer Lecolds), CC0 1.0 Universal. Mono,
 // 16, 24 or 32 kHz per hit, 8-bit block floating point (16 frames per shift).
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 
 namespace groovekit {
 struct Sample { opxy::u32 offset, length, rate_q8; };  // rate_q8: rate / 32 kHz, Q8

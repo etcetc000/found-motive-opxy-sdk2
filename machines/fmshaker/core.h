@@ -1,6 +1,6 @@
 #pragma once
-#include <opxy/audio.hpp>
-#include <opxy/transport.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
+#include <opxy/time/Transport.hpp>
 
 namespace fmshaker {
 // One mono voice: a tempo-locked stroke pattern driving a PhISEM-style bead

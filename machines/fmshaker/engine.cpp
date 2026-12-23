@@ -3,7 +3,7 @@
 #include "loud.hpp"
 
 namespace { const opxy::i32 kLoud_fmshaker = loud::gain_q31(4.4668); }  // +13 dB
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Shaker (kit 009): a human-sounding shaker that plays tempo-locked patterns.
 // Each key picks a pattern (by note name; the octave shifts brightness) that

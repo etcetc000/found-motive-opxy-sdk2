@@ -1,27 +1,291 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "groovekit",
   "name": "FM GKit",
-  "deviceName": "fm gkit",
   "press": "page",
   "parameters": [
-    {"id": "style", "label": "Style", "default": 0, "mapping": {"kind": "enum", "labels": ["hiphop", "alt", "rnb", "rock", "regton", "latin", "funk", "hh shot", "altshot", "rnbshot", "rk shot", "rg shot", "la shot", "fk shot"]}, "display": "enum"},
-    {"id": "parts", "label": "Parts", "default": 0, "mapping": {"kind": "enum", "labels": ["all", "no hats", "no kick", "no perc", "kick sn", "no snr", "hat perc", "kick"]}, "display": "enum"},
-    {"id": "feel", "label": "Feel", "default": 0.5, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
-    {"id": "human", "label": "Human", "default": 0.4, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
-    {"id": "tone", "label": "Tone", "default": 0.5, "control": 0, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
-    {"id": "punch", "label": "Punch", "default": 0.3, "control": 1, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
-    {"id": "grit", "label": "Grit", "default": 0.15, "control": 2, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
-    {"id": "room", "label": "Room", "default": 0.25, "control": 3, "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"}
+    {
+      "id": "style",
+      "label": "Style",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          {
+            "id": "hiphop",
+            "label": "hiphop"
+          },
+          {
+            "id": "alt",
+            "label": "alt"
+          },
+          {
+            "id": "rnb",
+            "label": "rnb"
+          },
+          {
+            "id": "rock",
+            "label": "rock"
+          },
+          {
+            "id": "regton",
+            "label": "regton"
+          },
+          {
+            "id": "latin",
+            "label": "latin"
+          },
+          {
+            "id": "funk",
+            "label": "funk"
+          },
+          {
+            "id": "hhShot",
+            "label": "hh shot"
+          },
+          {
+            "id": "altshot",
+            "label": "altshot"
+          },
+          {
+            "id": "rnbshot",
+            "label": "rnbshot"
+          },
+          {
+            "id": "rkShot",
+            "label": "rk shot"
+          },
+          {
+            "id": "rgShot",
+            "label": "rg shot"
+          },
+          {
+            "id": "laShot",
+            "label": "la shot"
+          },
+          {
+            "id": "fkShot",
+            "label": "fk shot"
+          }
+        ]
+      },
+      "slot": 0,
+      "unit": "none",
+      "caption": "enumLabel"
+    },
+    {
+      "id": "parts",
+      "label": "Parts",
+      "default": 0,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          {
+            "id": "all",
+            "label": "all"
+          },
+          {
+            "id": "noHats",
+            "label": "no hats"
+          },
+          {
+            "id": "noKick",
+            "label": "no kick"
+          },
+          {
+            "id": "noPerc",
+            "label": "no perc"
+          },
+          {
+            "id": "kickSn",
+            "label": "kick sn"
+          },
+          {
+            "id": "noSnr",
+            "label": "no snr"
+          },
+          {
+            "id": "hatPerc",
+            "label": "hat perc"
+          },
+          {
+            "id": "kick",
+            "label": "kick"
+          }
+        ]
+      },
+      "slot": 1,
+      "unit": "none",
+      "caption": "enumLabel"
+    },
+    {
+      "id": "feel",
+      "label": "Feel",
+      "default": 0.5,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 2,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "human",
+      "label": "Human",
+      "default": 0.4,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 3,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "tone",
+      "label": "Tone",
+      "default": 0.5,
+      "control": 0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 4,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "punch",
+      "label": "Punch",
+      "default": 0.3,
+      "control": 1,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 5,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "grit",
+      "label": "Grit",
+      "default": 0.15,
+      "control": 2,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 6,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "room",
+      "label": "Room",
+      "default": 0.25,
+      "control": 3,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 7,
+      "unit": "none",
+      "caption": "stock00to99"
+    }
   ],
   "presets": {},
   "resources": {
+    "transport": 1,
     "voiceBytes": 5588,
     "voiceAlignment": 4,
     "voiceCapacity": 6,
     "sharedBytes": 4,
     "outputPeakQ31": 1913400192,
-    "transport": 1,
-    "display": {"stateBytes": 84, "stateAlignment": 4, "paths": 2, "points": 16, "nodes": 66, "texts": 1, "palette": 6}
+    "display": {
+      "stateBytes": 68,
+      "stateAlignment": 4,
+      "paths": 2,
+      "points": 16,
+      "nodes": 66,
+      "texts": 1,
+      "palette": 6
+    }
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "style",
+        false,
+        [
+          "hiphop",
+          "alt",
+          "rnb",
+          "rock",
+          "regton",
+          "latin",
+          "funk",
+          "hhShot",
+          "altshot",
+          "rnbshot",
+          "rkShot",
+          "rgShot",
+          "laShot",
+          "fkShot"
+        ]
+      ],
+      [
+        "parts",
+        false,
+        [
+          "all",
+          "noHats",
+          "noKick",
+          "noPerc",
+          "kickSn",
+          "noSnr",
+          "hatPerc",
+          "kick"
+        ]
+      ],
+      [
+        "feel",
+        false,
+        []
+      ],
+      [
+        "human",
+        false,
+        []
+      ],
+      [
+        "tone",
+        false,
+        []
+      ],
+      [
+        "punch",
+        false,
+        []
+      ],
+      [
+        "grit",
+        false,
+        []
+      ],
+      [
+        "room",
+        false,
+        []
+      ]
+    ],
+    "shift": []
   }
 }

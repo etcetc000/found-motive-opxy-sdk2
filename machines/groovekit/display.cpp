@@ -36,7 +36,7 @@ const unsigned short kSteps[7][4] = {
     {0x1441, 0x9290, 0xFFFF, 0x0802},  // Funk
 };
 const unsigned char kRadius[4] = {34, 50, 66, 82};
-void names(Frame& frame, const Input& input, u32 style, u32 parts, bool oneshot) {
+void names(Frame& frame, const opxy::SynthScreenInput& input, u32 style, u32 parts, bool oneshot) {
     char line[24];
     const char* mode = oneshot ? "ONE SHOT " : "PATTERN ";
     u32 n = 0;
@@ -45,7 +45,7 @@ void names(Frame& frame, const Input& input, u32 style, u32 parts, bool oneshot)
     line[n] = 0;
     text(frame, 0, 16 * unit, 40 * unit, unit, line);
     for (u32 i = 0; i < 4; ++i) {
-        const u32 shown = input.shown[i];
+        const u32 shown = input.shown(i);
         header(frame, i, shown == 0u ? kStyleText[style] : shown == 1u ? kPartsText[parts] : "");
     }
 }
@@ -74,7 +74,6 @@ void hand(Frame::path_type& path, i32 a) {
 }
 
 inline void display_reset(DisplayState& state) {
-    state.notes.reset();
     state.track = state.initialized = state.serial = 0;
     state.key = 1;
     state.clock = 0;
@@ -86,28 +85,27 @@ inline void display_reset(DisplayState& state) {
 }
 
 // Always inlined: a stand-alone copy would land in a COMDAT group, which the kit linker refuses.
-[[gnu::always_inline]] inline void display(DisplayState& state, const Input& input, Frame& frame) {
-    const i32 elapsed = clamp(input.elapsed, 0, 102);
-    state.notes.update(input);
-    if (!state.initialized || state.track != input.track) {
+[[gnu::always_inline]] inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
+    const i32 elapsed = clamp(input.elapsed(), 0, 102);
+    if (!state.initialized || state.track != input.track().firmwareIndex()) {
         state.energy = 0;
         state.running = 0;
         for (u32 i = 0; i < 4; ++i) state.flash[i] = 0;
-        state.serial = input.note_serial;
+        state.serial = input.noteSerial();
     }
     state.initialized = 1;
-    state.track = input.track;
-    const bool held = input.held_notes && input.held_notes != notes_unavailable;
-    const bool still = input.reduced_motion != 0;
-    const u32 style14 = step_of(input.slots[0], 14), parts = step_of(input.slots[1], 8);
+    state.track = input.track().firmwareIndex();
+    const bool held = input.heldNotes().valueOr(0u) != 0;
+    const bool still = input.reducedMotion() != 0;
+    const u32 style14 = step_of(input.slots()[0], 14), parts = step_of(input.slots()[1], 8);
     const bool oneshot = style14 >= 7u;
     const u32 style = style14 % 7u;
     const u32 mask = kPartsMask[parts];
-    const i32 feel = frac10(input.slots[2]), human = frac10(input.slots[3]);
-    const i32 tone = frac10(input.slots[4]), punch = frac10(input.slots[5]);
-    const i32 room = frac10(input.slots[7]);
+    const i32 feel = frac10(input.slots()[2]), human = frac10(input.slots()[3]);
+    const i32 tone = frac10(input.slots()[4]), punch = frac10(input.slots()[5]);
+    const i32 room = frac10(input.slots()[7]);
     bool start = false;
-    if (input.note_serial != state.serial) { state.serial = input.note_serial; start = true; }
+    if (input.noteSerial() != state.serial) { state.serial = input.noteSerial(); start = true; }
     const auto hit = [&](u32 part, u32 at) {
         if (!((mask >> part) & 1u)) return;
         state.flash[part] = 1024;
@@ -153,8 +151,8 @@ inline void display_reset(DisplayState& state) {
     state.key = state.key + 1u ? state.key + 1u : 1u;
     frame.paths[0].key = frame.paths[1].key = state.key;
     const i32 cx = 240 * unit, cy = 124 * unit;
-    place(frame, 0, cx, cy, unit, state.energy > 300 ? 3 : 0, stroke);
-    if (state.running) place(frame, 1, cx, cy, 2 * unit, 2, fill_and_stroke);
+    place(frame, 0, cx, cy, unit, state.energy > 300 ? 3 : 0, Paint::stroke);
+    if (state.running) place(frame, 1, cx, cy, 2 * unit, 2, Paint::fill_and_stroke);
     else hide(frame, 1);
     for (u32 p = 0; p < 4; ++p) {
         const bool on = (mask >> p) & 1u;
@@ -167,11 +165,11 @@ inline void display_reset(DisplayState& state) {
             const bool lit = on && state.flash[p] > 0 && (state.lit[p] == s || state.lit[p] == 16u);
             if (lit) {
                 const i32 f = state.flash[p];
-                place(frame, n, px, py, unit + (f * (256 + (punch >> 1)) >> 10), f > 400 ? 0 : 2, fill_and_stroke);
+                place(frame, n, px, py, unit + (f * (256 + (punch >> 1)) >> 10), f > 400 ? 0 : 2, Paint::fill_and_stroke);
             } else if (on && set) {
-                place(frame, n, px, py, unit, 1, stroke);
+                place(frame, n, px, py, unit, 1, Paint::stroke);
             } else {
-                place(frame, n, px, py, unit / 2 - 128, on ? 4 : 5, stroke);
+                place(frame, n, px, py, unit / 2 - 128, on ? 4 : 5, Paint::stroke);
             }
         }
     }

@@ -1,11 +1,7 @@
 {
   "schema": 1,
-  "sdk": "1.3",
+  "sdk": "^2.0",
   "kind": "synth",
   "description": "Human-sounding shaker. Each key plays its own tempo-locked pattern while held, with forward and back strokes.",
-  "identity": {
-    "engine": 196,
-    "page": 89
-  },
   "presets": "presets"
 }
