@@ -145,6 +145,10 @@ int main() {
     check(text_is(4, "3 muted") && text_is(5, "6/8"), "muted: labels");
     check(count(3, L::empty_dash, L::empty_dashes) == 24 && visible_parts(3) == 24, "empty: dotted ring only");
     check(text_is(6, "4 empty") && text_is(7, "next 2"), "empty: labels");
+    w[11] |= m::kUnloaded;
+    show(w, 0);
+    check(text_is(6, "4 saved") && text_is(7, "no RAM"), "a saved loop without memory is not empty");
+    w[11] &= ~m::kUnloaded;
     // Off the beat the armed outline blinks off; the centre stays.
     show(w, 0.6);
     check(count(0, L::armed_dash, L::armed_dashes) == 0 && shown(node(0, L::armed_ring)), "armed: blinks off the beat");
