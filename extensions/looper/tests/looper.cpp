@@ -1,8 +1,6 @@
 // Host tests for Looper 003e. Synthetic stereo input, simulated transport, button,
 // background worker, sample pool, card (files) and the GUI's save flow.
 #include "../extension.cpp"
-// 001c: the SDK's own side frame coding, so these tests send frames as the device does.
-#include <../platform/opxy-1.2.1/live_input_transport.hpp>
 #include <chrono>
 #include <cctype>
 #include <cmath>
@@ -28,7 +26,6 @@ std::map<void*, opxy::u32> blocks;
 opxy::u32 sum = 0, posts = 0, base_sum = 0;
 // This test's pool use: blocks earlier tests' engines still hold are not counted.
 opxy::u32 mine() { return sum - base_sum; }
-bool ext_held = false;
 int bank = 0;
 opxy::u32 rows[7] = {0, 2, 15, 15, 2, 0, 1};
 std::string popup;
@@ -40,23 +37,21 @@ std::map<std::string, std::vector<unsigned char>> files;
 std::map<std::string, bool> folders = {{"/fat32", true}, {"/fat32/samples", true}};
 size_t card_bytes = 1u << 30;   // free space on the card
 bool in_job = false;
+std::string fail_close, fail_rename, fail_read_open;
 opxy::u32 outside_calls = 0, pool_outside = 0, file_calls = 0;
-opxy::u32 command_bit = 0;
 opxy::u32 ms = 0;
 opxy::u32 published = 0, gui_bpm = 1200;
 bool gui_playing = false;
 opxy::u32 gui_ticks = 0;
 opxy::u32 generation = 7;   // 004e: stock's project generation word
-opxy::u32 engine_keys;   // 004g: live_input::engine_page_keys()
+opxy::u32 engine_keys;   // 004g: looper_io::engine_page_keys()
 opxy::u32 banked[4][8];   // 004h: live_input::set_banked's values
 bool loading = false;
-bool side_on = false;
-opxy::u32 side_value = 0, side_since = 0, side_ticks = 0, sides = 0;
-// The SDK's publish at the start of each GUI tick: a side frame ends after two ticks and 8 ms.
-void gui_publish() {
-    if (side_on && side_ticks >= 2 && ms - side_since >= 8) side_on = false;
-    else if (side_on) ++side_ticks;
-}
+auto& sender = opxy::extensions::looper::sender;
+auto& ext_button = sender.external;
+auto& side_on = sender.active;
+auto& side_value = sender.payload;
+auto& sides = sender.sent;
 struct File { std::string path; size_t pos; bool write; };
 std::string parent(const std::string& p) { const size_t k = p.rfind('/'); return k == std::string::npos ? "" : p.substr(0, k); }
 size_t used() { size_t n = 0; for (auto& f : files) n += f.second.size(); return n; }
@@ -72,9 +67,9 @@ void run(bool all = false) {
 void reset_pool() { run(true); }
 }
 
-namespace opxy { namespace live_input {
-void post(void (*job)(u32), u32 arg) { fake::queue.push_back({job, arg, fake::block_no}); ++fake::posts; }
-void* pool_allocate(u32 bytes) {
+namespace opxy { namespace worker {
+void post(void (*job)(u32), void (*done)(u32), u32 arg) { if (done) std::abort(); fake::queue.push_back({job, arg, fake::block_no}); ++fake::posts; }
+void* poolAllocate(u32 bytes) {
     if (!fake::in_job) ++fake::pool_outside;
     if (fake::fail) return nullptr;
     void* p = std::malloc(bytes);
@@ -83,7 +78,7 @@ void* pool_allocate(u32 bytes) {
     fake::sum += bytes;
     return p;
 }
-void pool_free(void* block) {
+void poolFree(void* block) {
     if (!fake::in_job) ++fake::pool_outside;
     auto it = fake::blocks.find(block);
     if (it == fake::blocks.end()) { std::fprintf(stderr, "free of unknown block\n"); std::abort(); }
@@ -91,9 +86,12 @@ void pool_free(void* block) {
     fake::blocks.erase(it);
     std::free(block);
 }
-u32 pool_in_use() { return fake::base_in_use + fake::mine(); }
+u32 poolInUse() { return fake::base_in_use + fake::mine(); }
 void barrier() {}
-void button(bool held) { fake::ext_held = held; }
+}}
+namespace opxy { namespace live_input {
+Transport audioTransport() { return {}; }
+void publishMessage() {}
 u32 step_bank(i32 delta) {
     int b = fake::bank + delta;
     fake::bank = b < 0 ? 0 : b > 3 ? 3 : b;
@@ -104,6 +102,7 @@ u32 choice(u32 row) { return fake::rows[row]; }
 // 004h: the engine page's turns edit the rows (clamped to their choices); a set's
 // loops give the banked rows their values (fake::banked records them).
 u32 step_row(u32 row, i32 delta) {
+    if (!row) return step_bank(delta);
     const int top = row == 1 ? 5 : row == 2 ? 15 : 7;
     const int v = static_cast<int>(fake::rows[row]) + delta;
     fake::rows[row] = v < 0 ? 0 : v > top ? top : v;
@@ -113,48 +112,37 @@ void set_banked(u32 bank, u32 row, u32 value) {
     fake::banked[bank & 3][row & 7] = value;
     if (static_cast<int>(bank) == fake::bank) fake::rows[row] = value;
 }
-u32 command() { fake::command_bit ^= 1u; return fake::command_bit; }
-void popup(const char* text) {
+ }}
+namespace opxy { namespace looper_io {
+void report(const char* text) {
     const std::string t = text;
     if (t.compare(0, 3, "a: ") == 0 || t.compare(0, 3, "g: ") == 0) fake::debug_popups.push_back(t);   // 003c debug lines
     else { fake::popup = t; fake::popups.push_back(t); }
 }
-u32 now_ms() { return fake::ms; }
-u32 published() { return fake::published; }
-void gui_transport(u32& bpm_x10, bool& playing, u32& ticks96) { bpm_x10 = fake::gui_bpm; playing = fake::gui_playing; ticks96 = fake::gui_ticks; }
-// Side frames as the SDK sends them: one at a time, for at least two GUI ticks and 8 ms.
-// 001c: through the SDK's real coding (live_input_transport.hpp) with this looper's own
-// rows, as live_input_menu.cpp packs the word and live_input_stock.cpp unpacks it, so a
-// row table that leaves no marker (001b: every frame refused) fails here too.
-bool side(u32 payload) {
-    namespace lt = ::opxy::platform::live_input_transport;
-    const auto& rows = ::opxy::extensions::looper::input_controls;
-    const u32 bits = lt::side_capacity(rows);
-    if (fake::side_on || !bits || (bits < 32 && payload >> bits)) return false;
-    u32 decoded = 0;
-    if (!lt::side_unpack(rows, lt::tag | lt::side_pack(rows, payload), decoded) || decoded != payload) return false;
-    fake::side_on = true; fake::side_value = decoded; fake::side_since = fake::ms; fake::side_ticks = 1; ++fake::sides;
-    return true;
+}}
+namespace fake {
+void tick() {
+    opxy::extensions::looper::input_panel.tick({ms, generation, {gui_bpm, gui_ticks, gui_playing}, 4,
+        engine_keys & 15u, (engine_keys & 16u) != 0, (engine_keys >> 31) != 0, false, opxy::looper_io::report});
 }
-u32 side_bits() { return ::opxy::platform::live_input_transport::side_capacity(::opxy::extensions::looper::input_controls); }
-u32 project_generation() { return fake::generation; }
-bool project_loading() { return fake::loading; }
-u32 engine_page_keys() { return fake::engine_keys; }   // 004g
+}
+namespace opxy { namespace worker {
 namespace {
 void card_call() { ++fake::file_calls; if (!fake::in_job) ++fake::outside_calls; }
 }
-File* file_open(const char* path, const char* mode) {
+File* fileOpen(const char* path, const char* mode) {
     card_call();
     const std::string p = path;
     if (mode[0] == 'r') {
-        if (!fake::files.count(p)) return nullptr;
+        if (p == fake::fail_read_open || !fake::files.count(p)) return nullptr;
         return new fake::File{p, 0, mode[1] == '+' || (mode[1] && mode[2] == '+')};
     }
     if (!fake::folders.count(fake::parent(p))) return nullptr;
+    if (mode[0] == 'a') return new fake::File{p, fake::files[p].size(), true};
     fake::files[p].clear();
     return new fake::File{p, 0, true};
 }
-u32 file_read(void* to, u32 size, u32 count, File* file) {
+u32 fileRead(void* to, u32 size, u32 count, File* file) {
     card_call();
     fake::File* f = static_cast<fake::File*>(file);
     const std::vector<unsigned char>& d = fake::files[f->path];
@@ -163,7 +151,7 @@ u32 file_read(void* to, u32 size, u32 count, File* file) {
     f->pos += n * size;
     return static_cast<u32>(n);
 }
-u32 file_write(const void* from, u32 size, u32 count, File* file) {
+u32 fileWrite(const void* from, u32 size, u32 count, File* file) {
     card_call();
     fake::File* f = static_cast<fake::File*>(file);
     const size_t room = fake::card_bytes > fake::used() ? fake::card_bytes - fake::used() : 0;
@@ -176,18 +164,25 @@ u32 file_write(const void* from, u32 size, u32 count, File* file) {
     }
     return static_cast<u32>(n);
 }
-void file_close(File* file) { card_call(); delete static_cast<fake::File*>(file); }
-bool rename_file(const char* from, const char* to) {
+bool fileClose(File* file) {
+    card_call();
+    auto* f = static_cast<fake::File*>(file);
+    const bool ok = f->path != fake::fail_close;
+    delete f;
+    return ok;
+}
+bool renameFile(const char* from, const char* to) {
     card_call();
     fake::card_log.push_back(std::string("rename ") + to);
+    if (from == fake::fail_rename) return false;
     if (!fake::files.count(from) || fake::files.count(to) || !fake::folders.count(fake::parent(to))) return false;
     fake::files[to] = fake::files[from];
     fake::files.erase(from);
     return true;
 }
-void remove_file(const char* path) { card_call(); if (fake::files.count(path)) fake::card_log.push_back(std::string("remove ") + path); fake::files.erase(path); }
-void make_folder(const char* path) { card_call(); if (fake::folders.count(fake::parent(path))) fake::folders[path] = true; }
-bool file_exists(const char* path) { card_call(); return fake::files.count(path) != 0; }
+bool removeFile(const char* path) { card_call(); if (fake::files.count(path)) fake::card_log.push_back(std::string("remove ") + path); return fake::files.erase(path) != 0; }
+void makeFolder(const char* path) { card_call(); if (fake::folders.count(fake::parent(path))) fake::folders[path] = true; }
+bool fileExists(const char* path) { card_call(); return fake::files.count(path) != 0; }
 }}
 
 namespace {
@@ -331,7 +326,7 @@ void test_passthrough() {
     bool exact = true;
     auto block = [&](bool playing, u32 presses) {
         const Transport t = {1200, 0, playing};
-        const Button b = {presses, false, false, 0};
+        const Button b = {presses, false, false, 0, 0};
         e.prepare(sim.s, t, b);
         i32 buf[128], copy[128];
         for (u32 i = 0; i < 128; ++i) copy[i] = buf[i] = static_cast<i32>(rng());
@@ -657,7 +652,7 @@ void test_memory_limits() {
     {
         static E e;
         Sim sim(e);
-        fake::base_in_use = opxy::live_input::pool_capacity - (8u << 20) - (3u << 20);
+        fake::base_in_use = opxy::worker::kPoolCapacity - (8u << 20) - (3u << 20);
         sim.playing = true;
         sim.select(0, 16);
         sim.press();
@@ -667,7 +662,7 @@ void test_memory_limits() {
     {
         static E e;
         Sim sim(e);
-        fake::base_in_use = opxy::live_input::pool_capacity - (8u << 20);
+        fake::base_in_use = opxy::worker::kPoolCapacity - (8u << 20);
         sim.s = ::looper::defaults();
         sim.playing = true;
         sim.press();
@@ -850,15 +845,15 @@ void test_extension_wiring() {
     namespace keys = opxy::extensions::keys;
     using X::Context; using X::Control; using X::Actions;
     // Chord: Metronome + Record presses the button; the release lets it go.
-    fake::ext_held = false;
+    fake::ext_button = false;
     X::looper::queued_control(Context(), Control(keys::record, true, true, false, 0, keys::metronome), Actions());
-    EXPECT(fake::ext_held, "Metronome + Record presses the looper button");
+    EXPECT(fake::ext_button, "Metronome + Record presses the looper button");
     X::looper::queued_control(Context(), Control(keys::record, false, true, false, 0, keys::none), Actions());
-    EXPECT(!fake::ext_held, "its release lets go, even after Metronome");
+    EXPECT(!fake::ext_button, "its release lets go, even after Metronome");
     X::looper::queued_control(Context(), Control(keys::record, true, true, true, 0, keys::none), Actions());
-    EXPECT(!fake::ext_held, "plain Record is left to stock");
+    EXPECT(!fake::ext_button, "plain Record is left to stock");
     X::looper::queued_control(Context(), Control(keys::record, true, false, false, 0, keys::metronome), Actions());
-    EXPECT(!fake::ext_held, "a chord stock did not accept as input does nothing");
+    EXPECT(!fake::ext_button, "a chord stock did not accept as input does nothing");
     static std::string shown;
     struct Show { static void f(const char* t) { shown = t; } };
     const Actions actions(nullptr, &Show::f);
@@ -869,23 +864,23 @@ void test_extension_wiring() {
     X::looper::queued_control(Context(), Control(keys::plus, true, true, false, 0, keys::metronome), actions);
     EXPECT(fake::bank == 0 && shown == "loop 1: 1 bar", "Metronome + plus after slot 4 wraps to slot 1");
     // Parameters: presses as a 3-bit count, the first block after a reset is the baseline.
-    live_input::Parameters p = {};
+    ::looper::messages::Input p = {};
     p.choices[0] = 0; p.choices[1] = 2; p.choices[2] = 15; p.choices[3] = 15; p.choices[4] = 2; p.choices[5] = 0; p.choices[6] = 1;
     p.transport = Transport{1200, 0, false};
     p.presses = 9;
     X::looper::reset_input();
-    X::looper::prepare_input(p);
+    X::looper::accept_input(p);
     i32 buf[128] = {};
     X::looper::process_input(buf);
     EXPECT(X::looper::engine.slot(0).state() == Slot::kEmpty, "a stale press count never replays");
     p.presses = 10;
-    X::looper::prepare_input(p);
+    X::looper::accept_input(p);
     X::looper::process_input(buf);
     fake::run(true);
     EXPECT(X::looper::engine.slot(0).state() == Slot::kArmed, "a new press arms slot 1");
     p.choices[0] = 3; p.choices[1] = 5;
     p.presses = 11;
-    X::looper::prepare_input(p);
+    X::looper::accept_input(p);
     EXPECT(X::looper::engine.slot(3).state() == Slot::kArmed && X::looper::engine.slot(3).bars_setting == 16, "slot 4 at 16 bars");
     static_assert(opxy::live_input::valid_controls(X::looper::input_controls), "controls fit");
 }
@@ -1008,7 +1003,7 @@ void test_cpu() {
     static i32 src[128], buf[128];
     for (u32 i = 0; i < 128; ++i) src[i] = vl(i) * 128;
     const Transport t0 = {1200, sim.ticks(), true};
-    const Button none = {0, false, false, 0};
+    const Button none = {0, false, false, 0, 0};
     volatile u32 sink = 0;
     double best = 1e30;
     for (int run = 0; run < 5; ++run) {
@@ -1035,7 +1030,7 @@ void test_cpu() {
     card_reset();
     Transport t = t0;
     u32 b = 0;
-    const Button ask = {0, false, true, 1};
+    const Button ask = {0, false, true, 1, 0};
     sim.s.slot = 0; sim.s.bars = 16;
     e.prepare(sim.s, t, ask);
     fake::run(true);
@@ -1332,16 +1327,16 @@ void test_save_gui_flow() {
     static std::string shown;
     struct Show { static void f(const char* t) { shown = t; } };
     const X::Actions actions(nullptr, &Show::f);
-    live_input::Parameters p = {};
+    ::looper::messages::Input p = {};
     p.choices[0] = 1; p.choices[1] = 1; p.choices[2] = 15; p.choices[3] = 15; p.choices[4] = 2; p.choices[5] = 0; p.choices[6] = 1;
     fake::rows[0] = 1;
     long long playing = 0;
     i32 buf[128];
     auto block = [&]() {
-        X::looper::input_tick();
+        fake::tick();
         p.transport = Transport{1200, static_cast<u32>(playing * 1200 * 96 / (600LL * 44100)), true};
-        p.command = fake::command_bit;
-        X::looper::prepare_input(p);
+        p.command = fake::sender.command_bit;
+        X::looper::accept_input(p);
         for (u32 i = 0; i < 128; ++i) buf[i] = vl(playing + i / 2) * 128;
         X::looper::process_input(buf);
         playing += 64;
@@ -1382,7 +1377,7 @@ void test_save_gui_flow() {
     // No answer (the audio side never ran): the GUI gives up after 10 minutes.
     fake::popup.clear();
     X::looper::queued_control(X::Context(), X::Control(keys::minus, true, true, false, 0, keys::metronome), actions);
-    for (u32 k = 0; k < 700 && fake::popup.empty(); ++k) { X::looper::input_tick(); fake::ms += 1000; fake::run(true); }
+    for (u32 k = 0; k < 700 && fake::popup.empty(); ++k) { fake::tick(); fake::ms += 1000; fake::run(true); }
     EXPECT(fake::popup == "save: no answer, try again", "a save with no answer times out with a popup");
     // Let the audio side answer the abandoned request, then the GUI is free again.
     for (u32 k = 0; k < 200; ++k) block();
@@ -1415,7 +1410,7 @@ void test_gui_transport() {
     using Eng = decltype(X::looper::engine);
     fake::run(true);
     new (&X::looper::engine) Eng();   // a fresh engine (the old one's pool blocks are left to the fake)
-    live_input::Parameters p = {};
+    ::looper::messages::Input p = {};
     p.choices[0] = 0; p.choices[1] = 2; p.choices[2] = 15; p.choices[3] = 15; p.choices[4] = 2; p.choices[5] = 0; p.choices[6] = 1;
     fake::rows[0] = 0;
     fake::gui_bpm = 900; fake::gui_playing = false; fake::gui_ticks = 0; fake::side_on = false;
@@ -1436,14 +1431,13 @@ void test_gui_transport() {
         fake::ms = ms0 + static_cast<u32>(frames * 1000 / 44100);
         if (++k_gui % gui_every == 0) {   // a GUI tick every few blocks; stock's tick word moves only then
             fake::gui_ticks = static_cast<u32>(gui_ticks_now());
-            fake::gui_publish();
-            X::looper::input_tick();
+            fake::tick();
         }
         p.side = in_flight;
         in_flight = fake::side_on ? 0x80000000u | fake::side_value : 0;
         p.transport = Transport{0, 0, false};   // the audio board's view on the device
-        p.command = fake::command_bit;
-        X::looper::prepare_input(p);
+        p.command = fake::sender.command_bit;
+        X::looper::accept_input(p);
         for (u32 i = 0; i < 128; ++i) buf[i] = sound ? vl(frames + i / 2) * 128 : 0;
         X::looper::process_input(buf);
         if (!sound) for (u32 i = 0; i < 128; ++i) peak_after = std::max(peak_after, std::fabs(static_cast<double>(buf[i])));
@@ -1567,6 +1561,20 @@ int main() {
     controls::run();   // 004g: the Looper screen's engine-page loop controls
     turns::run();   // 004h: its turns, 1/2 bar, reverse, and the settings saved with the set
     sideframes::run();   // 001c: frames coded by the SDK itself; Play and presses reach the audio side
+    {
+        auto& panel = opxy::extensions::looper::input_panel;
+        opxy::live_input::PanelState state{fake::ms, fake::generation, {}, 12, 0, false, false, true, nullptr};
+        fake::sender.external = false;
+        panel.tick(state);
+        const auto before = fake::sender.presses;
+        state.held = 8;
+        panel.tick(state);
+        panel.tick(state);
+        EXPECT(fake::sender.held && fake::sender.presses == ((before + 1u) & 7u), "Aux 5 E4 sends one press across two ticks");
+        state.input = false;
+        panel.tick(state);
+        EXPECT(!fake::sender.held, "leaving the input page releases the Aux 5 button");
+    }
     EXPECT(fake::outside_calls == 0 && fake::pool_outside == 0, "every card and pool call ran in a worker job");
     std::printf("card calls: %u, all in worker jobs\n", fake::file_calls);
     std::printf("looper 004i: %d checks, %d failed\n", checks, failures);

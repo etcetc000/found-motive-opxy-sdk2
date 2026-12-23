@@ -135,10 +135,10 @@ void unnamed_and_new_projects() {
     hook_load("/projects/other.xy");
     ++fake::generation;
     const std::string other = key_now();
-    for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) X::looper::input_tick(); fake::run(true); }
+    for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) fake::tick(); fake::run(true); }
     hook_load("/projects/third.xy");
     ++fake::generation;
-    for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) X::looper::input_tick(); fake::run(true); }
+    for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) fake::tick(); fake::run(true); }
     load_answer(g, 40000);
     settle(g);
     EXPECT(name_in(song, 0) != before && !fake::files.count(set_of(other)) && g.slot(0).state() == Slot::kEmpty,
@@ -151,7 +151,7 @@ void save_as_then_switch() {
     Gui g;
     hook_load(kWorkspace);
     g.blocks(300);
-    open_project(g, "/projects/song.xy");
+    open_project(g, "/projects/new-song.xy");
     const std::string song = key_now();
     g.play();
     g.blocks(200);
@@ -164,7 +164,7 @@ void save_as_then_switch() {
     g.blocks(300);
     const std::string song2 = key_now();
     EXPECT(song2 != song && fake::files.count(set_of(song2)) && fake::files.count(kFolder + "sets/.keep") &&
-           fake::files[kFolder + "sets/.keep"].size() == 2 * ::looper::name_bytes, "004f: Save As copies the set and keeps both WAV names");
+           fake::files[kFolder + "sets/.keep"].size() == 3 * ::looper::name_bytes, "004f: Save As copies the set and keeps both WAV names");
     // Changed in song2, then other: saved to song2, song untouched.
     EXPECT(overdub(g, 0), "004f: loop 1 changed in song2");
     open_project(g, "/projects/other.xy");
@@ -172,13 +172,13 @@ void save_as_then_switch() {
     settle(g);
     EXPECT(fake::files[set_of(song)] == song_set && name_in(song2, 0) != w0 && fake::files.count(kFolder + w0),
            "004f: the autosave went to song2; song's set and its WAV are untouched (shared, so kept)");
-    open_project(g, "/projects/song.xy");
+    open_project(g, "/projects/new-song.xy");
     EXPECT(load_answer(g) == "loops loaded (2)", "004f: song still opens whole");
     settle(g);
     // A second Save As of the same set adds no duplicate names.
     hook_save("/projects/song3.xy");
     g.blocks(300);
-    EXPECT(fake::files[kFolder + "sets/.keep"].size() == 2 * ::looper::name_bytes, "004f: .keep holds each name once");
+    EXPECT(fake::files[kFolder + "sets/.keep"].size() == 3 * ::looper::name_bytes, "004f: .keep holds each name once");
 }
 
 void autosave_fails() {

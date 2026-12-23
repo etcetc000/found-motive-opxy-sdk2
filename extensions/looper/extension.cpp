@@ -1,6 +1,6 @@
 // Looper 004i (test): 004h with a clearer E2 popup (an empty loop: its length; a loop with audio: "next take"), and tests of the loaded-loops and stopped-sequencer cases.
 // Looper 004h (test): 004g plus turns on the Looper screen (unshifted, through the
-// SDK's sdk_fm_engine_turn hook, while the Looper draws): E1 selects loop 1-4
+// SDK panel while the Looper draws): E1 selects loop 1-4
 // (stops at the ends), E2 sets the selected loop's length (1/2 bar, 1, 2, 4, 8, 16:
 // the next take; a recorded loop keeps its own), E3 its direction (right reverse,
 // left forward; Slot::direction turns the frames round, click-free, bar-locked),
@@ -11,7 +11,7 @@
 // track's engine page with the Looper drawing, E1-E4 are loops 1-4's own buttons
 // (press: the Aux 5 button aimed at loop n, which it also selects; Shift + press:
 // mute or unmute; held 2 s: clear a muted loop, else undo/redo), each with a popup.
-// The GUI tick polls the click switches (live_input::engine_page_keys) and sends one
+// The GUI tick polls the click switches (looper_io::engine_page_keys) and sends one
 // side frame per action (EngineKeys); the audio side's Engine::slot_command runs it.
 // Looper 004f (test): 004e plus an autosave when another project opens (the loops
 // changed since the last save go to the project being left, named by the set the
@@ -20,7 +20,7 @@
 // Looper 004e (test): 004d plus loop sets. Metronome + minus saves every loop of the
 // open project (WAVs and a small set file under /fat32/samples/user/looper), and when
 // that project opens again, after a power cut too, the loops come back into their
-// slots. The SDK's project hooks name the open project (opxy/looper_project.hpp); the
+// slots. The SDK's project hooks name the open project (project.hpp); the
 // GUI asks through .request and the command bit, and the audio side's worker does the
 // card work, as Sample Studio's does (Max Mockett, MIT). The sound path is unchanged.
 // Looper 004d (test): 004c plus a second route for the Looper screen. The audio side
@@ -40,29 +40,68 @@
 // Found Motive, private. Reference: kristapskristaps' Auto Tune live_input
 // processor; loop memory from the sample pool, and card writes on the background
 // worker, as Max Mockett's Sample Studio does them (MIT).
-#include <opxy/extension.hpp>
-#include <opxy/live_input.hpp>
-#include <opxy/looper_mirror.hpp>
-#include <opxy/looper_project.hpp>
+#include <opxy/extension/Extension.hpp>
+#include <opxy/extension/LiveInput.hpp>
+#include "mirror.hpp"
 #include "engine.hpp"
+#include "project.hpp"
+#include "services.hpp"
+#include "messages.hpp"
 
 namespace opxy { namespace extensions { namespace looper {
 namespace {
+// GUI only. The button and save bit travel even when a timing frame replaces the rows.
+struct Sender {
+    bool external, held, active;
+    u32 presses, command_bit, payload, since, ticks, sent;
+    void sample() {
+        const bool down = external || looper_io::aux_button();
+        if (down && !held) presses = (presses + 1u) & 7u;
+        held = down;
+    }
+    void tick(u32 now) {
+        sample();
+        if (active && ticks >= 2 && now - since >= 8u) active = false;
+        else if (active && ticks < 2) ++ticks;
+    }
+    void button(bool down) {
+        external = down;
+        sample();
+        live_input::publishMessage();
+    }
+    u32 command() {
+        command_bit ^= 1u;
+        live_input::publishMessage();
+        return command_bit;
+    }
+    bool side(u32 value) {
+        if (active || value >= ::looper::messages::payload_limit) return false;
+        active = true;
+        payload = value;
+        since = looper_io::now_ms();
+        ticks = 1;
+        ++sent;
+        live_input::publishMessage();
+        return true;
+    }
+    u32 flags() const { return ::looper::messages::switches(held, presses, command_bit); }
+};
+Sender sender{};
 struct Pool {
-    static void post(void (*job)(u32), u32 arg) { live_input::post(job, arg); }
-    static void* allocate(u32 bytes) { return live_input::pool_allocate(bytes); }
-    static void release(void* block) { live_input::pool_free(block); }
-    static u32 in_use() { return live_input::pool_in_use(); }
-    static void barrier() { live_input::barrier(); }
-    static const u32 capacity = live_input::pool_capacity, headroom = live_input::pool_headroom;
-    typedef live_input::File File;
-    static File* file_open(const char* path, const char* mode) { return live_input::file_open(path, mode); }
-    static u32 file_write(const void* from, u32 size, u32 count, File* f) { return live_input::file_write(from, size, count, f); }
-    static u32 file_read(void* to, u32 size, u32 count, File* f) { return live_input::file_read(to, size, count, f); }
-    static void file_close(File* f) { live_input::file_close(f); }
-    static bool rename_file(const char* from, const char* to) { return live_input::rename_file(from, to); }
-    static void remove_file(const char* path) { live_input::remove_file(path); }
-    static bool file_exists(const char* path) { return live_input::file_exists(path); }
+    static void post(void (*job)(u32), u32 arg) { looper_io::post(job, arg); }
+    static void* allocate(u32 bytes) { return worker::poolAllocate(bytes); }
+    static void release(void* block) { worker::poolFree(block); }
+    static u32 in_use() { return worker::poolInUse(); }
+    static void barrier() { worker::barrier(); }
+    static const u32 capacity = worker::kPoolCapacity, headroom = worker::kPoolHeadroom;
+    typedef worker::File File;
+    static File* file_open(const char* path, const char* mode) { return worker::fileOpen(path, mode); }
+    static u32 file_write(const void* from, u32 size, u32 count, File* f) { return worker::fileWrite(from, size, count, f); }
+    static u32 file_read(void* to, u32 size, u32 count, File* f) { return worker::fileRead(to, size, count, f); }
+    static bool file_close(File* f) { return worker::fileClose(f); }
+    static bool rename_file(const char* from, const char* to) { return worker::renameFile(from, to); }
+    static void remove_file(const char* path) { worker::removeFile(path); }
+    static bool file_exists(const char* path) { return worker::fileExists(path); }
 };
 ::looper::Engine<Pool> engine;
 u32 last_presses, last_command;
@@ -122,15 +161,15 @@ const char kCopyTemporary[] = "/fat32/samples/user/looper/sets/.copy.tmp";
 char save_key[::looper::key_bytes], load_key[::looper::key_bytes], away_key[::looper::key_bytes];
 u32 gui_seq;   // the newest request this GUI wrote
 void make_folders() {
-    live_input::make_folder("/fat32/samples/user");
-    live_input::make_folder("/fat32/samples/user/looper");
-    live_input::make_folder("/fat32/samples/user/looper/sets");
+    worker::makeFolder("/fat32/samples/user");
+    worker::makeFolder("/fat32/samples/user/looper");
+    worker::makeFolder("/fat32/samples/user/looper/sets");
 }
 // Writes .request (one more than the newest on the card); its sequence, or 0.
 u32 write_request(u32 op, const char* key, const char* away = "") {
     ::looper::Request r;
     u32 n = 0, seq = gui_seq;
-    if (live_input::File* f = live_input::file_open(::looper::request_file, "rb")) { n = live_input::file_read(&r, 1, sizeof r, f); live_input::file_close(f); }
+    if (worker::File* f = worker::fileOpen(::looper::request_file, "rb")) { n = worker::fileRead(&r, 1, sizeof r, f); worker::fileClose(f); }
     if (n == sizeof r && r.magic == ::looper::request_magic && r.seq > seq) seq = r.seq;
     ++seq;
     if (!seq) seq = 1;
@@ -141,12 +180,12 @@ u32 write_request(u32 op, const char* key, const char* away = "") {
     ::looper::append(r.key, sizeof r.key, 0, key);
     ::looper::append(r.away, sizeof r.away, 0, away);
     ::looper::seal(r);
-    live_input::File* f = live_input::file_open(kRequestTemporary, "wb");
-    bool ok = f && live_input::file_write(&r, 1, sizeof r, f) == sizeof r;
-    if (f) live_input::file_close(f);
-    live_input::remove_file(::looper::request_file);   // never a stale request left for the audio side
-    ok = ok && live_input::rename_file(kRequestTemporary, ::looper::request_file);
-    if (!ok) { live_input::remove_file(kRequestTemporary); return 0; }
+    worker::File* f = worker::fileOpen(kRequestTemporary, "wb");
+    bool ok = f && worker::fileWrite(&r, 1, sizeof r, f) == sizeof r;
+    if (f && !worker::fileClose(f)) ok = false;
+    worker::removeFile(::looper::request_file);   // never a stale request left for the audio side
+    ok = ok && worker::renameFile(kRequestTemporary, ::looper::request_file);
+    if (!ok) { worker::removeFile(kRequestTemporary); return 0; }
     gui_seq = seq;
     return seq;
 }
@@ -155,22 +194,22 @@ void prepare_job(u32 bit) {
     make_folders();
     char path[64];
     ::looper::result_path(path, sizeof path, bit);
-    live_input::remove_file(path);
+    worker::removeFile(path);
     save_seq = write_request(::looper::kOpSave, save_key);
-    live_input::barrier();
+    worker::barrier();
     prepared = true;
 }
 void poll_job(u32 bit) {
     char path[64];
     ::looper::result_path(path, sizeof path, bit);
     u32 n = 0;
-    if (live_input::File* f = live_input::file_open(path, "rb")) {
-        n = live_input::file_read(answer, 1, sizeof answer - 1, f);
-        live_input::file_close(f);
+    if (worker::File* f = worker::fileOpen(path, "rb")) {
+        n = worker::fileRead(answer, 1, sizeof answer - 1, f);
+        worker::fileClose(f);
     }
     answer[n < sizeof answer ? n : sizeof answer - 1] = 0;
     answer_length = n;
-    live_input::barrier();
+    worker::barrier();
     polled = true;
 }
 // Loads: when another project opens (or this one again), its set replaces the loops.
@@ -192,15 +231,15 @@ void load_request_job(u32) {
     make_folders();
     char path[96];
     ::looper::set_path(path, sizeof path, load_key);
-    load_has_set = load_key[0] && live_input::file_exists(path);
+    load_has_set = load_key[0] && worker::fileExists(path);
     load_seq = write_request(::looper::kOpLoad, load_key, away_key);
-    live_input::barrier();
+    worker::barrier();
     load_prepared = true;
 }
 void load_poll_job(u32) {
     ::looper::Loaded a;
     u32 n = 0;
-    if (live_input::File* f = live_input::file_open(::looper::loaded_file, "rb")) { n = live_input::file_read(&a, 1, sizeof a, f); live_input::file_close(f); }
+    if (worker::File* f = worker::fileOpen(::looper::loaded_file, "rb")) { n = worker::fileRead(&a, 1, sizeof a, f); worker::fileClose(f); }
     if (n == sizeof a && a.magic == ::looper::loaded_magic) {
         a.text[sizeof a.text - 1] = 0;
         a.note[sizeof a.note - 1] = 0;
@@ -210,79 +249,92 @@ void load_poll_job(u32) {
         for (u32 i = 0; i < 4; ++i) { loaded_bank[i][0] = a.bank[i][0]; loaded_bank[i][1] = a.bank[i][1]; }
         loaded_seq = a.seq;
     } else loaded_seq = 0;
-    live_input::barrier();
+    worker::barrier();
     load_polled = true;
 }
 // 004f: adds a set's WAV names to sets/.keep (rewritten through a temporary file).
 const char kKeepTemporary[] = "/fat32/samples/user/looper/sets/.keep.tmp";
-const u32 kKeepRecords = 512;   // 24 KB at most; the oldest names stay first
-void keep_names(const ::looper::SetFile& set) {
+bool keep_names(const ::looper::SetFile& set) {
     bool have[::looper::slots] = {};
-    live_input::File* out = live_input::file_open(kKeepTemporary, "wb");
-    if (!out) return;
-    bool ok = true;
+    // First upgrade any legacy index without copying partial reads to the new file.
+    if (!::looper::read_keep<Pool>([](const char*, u32, u32) { return true; })) return false;
+    worker::File* out = worker::fileOpen(kKeepTemporary, "wb");
+    if (!out) return false;
     u32 records = 0;
     char record[::looper::name_bytes];
-    if (live_input::File* in = live_input::file_open(::looper::keep_file, "rb")) {
-        while (ok && records < kKeepRecords && live_input::file_read(record, 1, sizeof record, in) == sizeof record) {
-            record[sizeof record - 1] = 0;
-            for (u32 i = 0; i < set.count && i < ::looper::slots; ++i) if (lp::same(record, set.e[i].name)) have[i] = true;
-            ok = live_input::file_write(record, 1, sizeof record, out) == sizeof record;
-            ++records;
-        }
-        live_input::file_close(in);
-    }
+    bool ok = ::looper::read_keep<Pool>([&](const char* name, u32, u32 pass) {
+        if (pass) return false;
+        for (u32 i = 0; i < set.count && i < ::looper::slots; ++i)
+            if (lp::same(name, set.e[i].name)) have[i] = true;
+        ++records;
+        return worker::fileWrite(name, 1, sizeof record, out) == sizeof record;
+    });
     for (u32 i = 0; ok && i < set.count && i < ::looper::slots; ++i) {
         if (have[i]) continue;
+        if (records++ >= ::looper::keep_limit) { ok = false; break; }
         for (u32 k = 0; k < sizeof record; ++k) record[k] = 0;
         ::looper::append(record, sizeof record, 0, set.e[i].name);
-        ok = live_input::file_write(record, 1, sizeof record, out) == sizeof record;
+        ok = worker::fileWrite(record, 1, sizeof record, out) == sizeof record;
     }
-    live_input::file_close(out);
-    if (ok) { live_input::remove_file(::looper::keep_file); ok = live_input::rename_file(kKeepTemporary, ::looper::keep_file); }
-    if (!ok) live_input::remove_file(kKeepTemporary);
+    if (ok) ok = worker::fileWrite(::looper::keep_end, 1, sizeof record, out) == sizeof record;
+    if (!worker::fileClose(out)) ok = false;
+    if (ok) ok = ::looper::replace_metadata<Pool>(kKeepTemporary, ::looper::keep_file);
+    if (!ok) worker::removeFile(kKeepTemporary);
+    return ok;
 }
 // A project saved under a new name (Save As, or the first name): its set comes along.
 char copy_from[::looper::key_bytes], copy_to[::looper::key_bytes];
-volatile bool copy_pending;
-void copy_set_job(u32) {
+bool copy_pending, copy_failed, no_manifest;
+volatile bool copy_done;
+bool copy_ok;
+u32 copy_posted, copy_ticket;
+bool move_unnamed;
+void copy_set_job(u32 ticket) {
+    if (ticket != copy_ticket || copy_done) return;
+    copy_ok = false;
     make_folders();
     char from[96], to[96];
     ::looper::set_path(from, sizeof from, copy_from);
     ::looper::set_path(to, sizeof to, copy_to);
     ::looper::SetFile set;
     u32 n = 0;
-    if (live_input::File* f = live_input::file_open(from, "rb")) { n = live_input::file_read(&set, 1, sizeof set, f); live_input::file_close(f); }
-    if (n == sizeof set && set.magic == ::looper::set_magic && ::looper::sealed(set)) {
-        live_input::File* f = live_input::file_open(kCopyTemporary, "wb");
-        bool ok = f && live_input::file_write(&set, 1, sizeof set, f) == sizeof set;
-        if (f) live_input::file_close(f);
-        if (ok) { live_input::remove_file(to); ok = live_input::rename_file(kCopyTemporary, to); }
-        if (!ok) live_input::remove_file(kCopyTemporary);
-        // 004f: an unnamed project given its name moves its set (nothing else has it);
-        // a Save As shares the WAVs with the project it came from, so they are kept
-        // from the cleanup after either project's saves.
-        const bool unnamed = copy_from[0] == 'n' && copy_from[1] == 'e' && copy_from[2] == 'w' && copy_from[3] == '-';
-        if (ok && unnamed) live_input::remove_file(from);
-        else if (ok) keep_names(set);
+    if (::looper::recover_metadata<Pool>(from)) {
+        if (worker::File* f = worker::fileOpen(from, "rb")) {
+            n = worker::fileRead(&set, 1, sizeof set, f);
+            if (!worker::fileClose(f)) n = 0;
+        }
     }
-    live_input::barrier();
-    copy_pending = false;
+    if (n == sizeof set && set.magic == ::looper::set_magic && set.count <= ::looper::slots && ::looper::sealed(set)) {
+        worker::File* f = worker::fileOpen(kCopyTemporary, "wb");
+        bool ok = f && worker::fileWrite(&set, 1, sizeof set, f) == sizeof set;
+        if (f && !worker::fileClose(f)) ok = false;
+        // Protect shared WAVs before publishing a second reference to them.
+        if (ok && !move_unnamed) ok = keep_names(set);
+        if (ok) ok = ::looper::replace_metadata<Pool>(kCopyTemporary, to);
+        if (!ok) worker::removeFile(kCopyTemporary);
+        else {
+            copy_ok = true;
+            if (move_unnamed) worker::removeFile(from);
+        }
+    }
+    worker::barrier();
+    copy_done = true;
 }
 // After a set saved: the workspace's sidecar names it at once, so a power cut before
 // stock's next workspace save still finds it (that save rewrites it, bound to the file).
 char sidecar_key[::looper::key_bytes];
 void sidecar_job(u32) {
+    const auto& project = lp::shared();
+    if (!project.workspace_bytes || project.renamed_from[0] || !lp::same(project.key, sidecar_key)) return;
     lp::Sidecar r;
     for (u32 k = 0; k < sizeof r; ++k) reinterpret_cast<unsigned char*>(&r)[k] = 0;
     r.magic = lp::sidecar_magic;
+    r.bytes = project.workspace_bytes;
+    r.crc = project.workspace_crc;
     lp::copy(r.key, sidecar_key, lp::key_bytes);
     char path[lp::path_bytes];
     if (!lp::sidecar_path(lp::shared().workspace_path, path, sizeof path)) return;   // no workspace seen yet
-    if (live_input::File* f = live_input::file_open(path, "wb")) {
-        live_input::file_write(&r, 1, sizeof r, f);
-        live_input::file_close(f);
-    }
+    if (!lp::bind<Pool>(path, r)) lp::shared().binding_failed = true;
 }
 // Which project is open (the companion hooks keep lp::shared()); a new project shows
 // only as stock's generation word moving with no load just before it.
@@ -291,7 +343,11 @@ u32 loads_seen, renames_seen, generation_seen, last_load_ms, minted;
 const u32 kSwapMs = 10000;
 void project_tick(u32 now) {
     lp::Shared& p = lp::shared();
-    const u32 generation = live_input::project_generation();
+    const u32 generation = looper_io::project_generation();
+    if (p.binding_failed) {
+        p.binding_failed = false;
+        looper_io::popup("loops: workspace write failed");
+    }
     if (!project_started) {
         project_started = true;
         generation_seen = generation;
@@ -300,6 +356,7 @@ void project_tick(u32 now) {
     }
     if (p.loads != loads_seen) {
         loads_seen = p.loads;
+        if (p.detached) looper_io::popup("loops: check workspace");
         last_load_ms = now;
         expect_swap = true;
         want_load = true;
@@ -308,27 +365,68 @@ void project_tick(u32 now) {
         generation_seen = generation;
         if (expect_swap && now - last_load_ms < kSwapMs) expect_swap = false;   // that load's swap
         else {   // a new project: no set until it is saved
+            p.workspace_bytes = 0;
+            p.temporary = false;
             p.key[0] = 0;
             p.renamed_from[0] = 0;
             want_load = true;
         }
     }
     if (expect_swap && now - last_load_ms >= kSwapMs) expect_swap = false;
-    if (p.renames != renames_seen && !copy_pending) {
+    if (copy_pending && copy_done) {
+        worker::barrier();
+        copy_pending = false;
+        if (copy_ok) {
+            lp::copy(gui_held_key, copy_to, sizeof gui_held_key);
+            copy_failed = false;
+            if (!want_load && lp::same(p.key, copy_to)) {
+                p.renamed_from[0] = 0;
+                if (p.workspace_bytes) {
+                    lp::copy(sidecar_key, copy_to, sizeof sidecar_key);
+                    looper_io::post(sidecar_job, 0);
+                }
+            }
+        } else {
+            looper_io::popup("loops: Save As failed, retry");
+            copy_failed = true;
+            // Keep the source available for another named save. Do not rebind
+            // a new project that opened while the worker was copying.
+            if (!want_load && lp::same(p.key, copy_to)) {
+                lp::copy(p.key, copy_from, sizeof p.key);
+                p.temporary = move_unnamed;
+                p.renamed_from[0] = 0;
+            }
+        }
+    }
+    if (copy_pending && now - copy_posted >= kRepostMs) {
+        copy_posted = now;
+        looper_io::post(copy_set_job, copy_ticket);
+    }
+    if (p.renames != renames_seen && !copy_pending && gui_save == kIdle && !want_load && gui_load == kLoadIdle) {
         renames_seen = p.renames;
         if (lp::valid_key(p.renamed_from) && lp::valid_key(p.key)) {
-            lp::copy(copy_from, p.renamed_from, sizeof copy_from);
+            lp::copy(copy_from, lp::valid_key(gui_held_key) ? gui_held_key : p.renamed_from, sizeof copy_from);
             lp::copy(copy_to, p.key, sizeof copy_to);
-            lp::copy(gui_held_key, p.key, sizeof gui_held_key);   // 004f: the loops now belong to the new name
+            if (lp::same(copy_from, copy_to) || (no_manifest && lp::same(copy_from, gui_held_key))) {
+                copy_failed = false;
+                lp::copy(gui_held_key, copy_to, sizeof gui_held_key);
+                p.renamed_from[0] = 0;
+                return;
+            }
+            move_unnamed = p.move_on_rename && lp::same(copy_from, p.renamed_from);
             copy_pending = true;
-            live_input::post(copy_set_job, 0);
+            copy_done = false;
+            copy_posted = now;
+            ++copy_ticket;
+            worker::barrier();
+            looper_io::post(copy_set_job, copy_ticket);
         }
     }
 }
 // The key for a save: the open project's, or for a new unsaved one a fresh "new-..."
 // that its first named save carries over (a rename) and the workspace remembers.
 void mint_key(char* k) {
-    u32 h = live_input::now_ms() * 2654435761u ^ live_input::project_generation() ^ (++minted * 40503u);
+    u32 h = looper_io::now_ms() * 2654435761u ^ looper_io::project_generation() ^ (++minted * 40503u);
     u32 n = ::looper::append(k, lp::key_bytes, 0, "new-");
     for (u32 i = 0; i < 8; ++i, h <<= 4) {
         const u32 d = h >> 28;
@@ -342,37 +440,39 @@ void current_key(char* out) {
         char k[lp::key_bytes];
         mint_key(k);
         lp::copy(p.key, k, lp::key_bytes);
+        p.temporary = true;
     }
     lp::copy(out, p.key, ::looper::key_bytes);
 }
 const u32 kLaterMs = 1500;
 void load_tick(u32 now) {
     if (later_text[0] && static_cast<i32>(now - later_at) >= 0) {
-        live_input::popup(later_text);
+        looper_io::popup(later_text);
         later_text[0] = 0;
     }
-    if (want_load && gui_save == kIdle && gui_load != kLoadPreparing) {
+    if (want_load && !copy_pending && gui_save == kIdle && gui_load != kLoadPreparing) {
         want_load = false;
         lp::copy(load_key, lp::valid_key(lp::shared().key) ? lp::shared().key : "", sizeof load_key);
         // 004f: the project being left is the one whose set the looper last loaded or
         // saved (it follows a Save As); a project never saved gets a fresh "new-" key,
         // so an autosave of its loops still lands on the card.
-        if (lp::valid_key(gui_held_key)) lp::copy(away_key, gui_held_key, sizeof away_key);
+        if (!copy_failed && lp::valid_key(gui_held_key)) lp::copy(away_key, gui_held_key, sizeof away_key);
         else mint_key(away_key);
+        copy_failed = false;
         progress_shown = false;
         gui_load = kLoadPreparing;
         load_prepared = load_polled = load_polling = false;
         load_hinted = false;
         load_posted = load_started = now;
-        live_input::post(load_request_job, 0);
+        looper_io::post(load_request_job, 0);
         return;
     }
     if (gui_load == kLoadPreparing) {
         if (!load_prepared) {
-            if (now - load_posted >= kRepostMs) { load_posted = now; live_input::post(load_request_job, 0); }
+            if (now - load_posted >= kRepostMs) { load_posted = now; looper_io::post(load_request_job, 0); }
             return;
         }
-        live_input::barrier();
+        worker::barrier();
         load_prepared = false;
         if (!load_seq) {   // the card refused: try again shortly
             gui_load = kLoadIdle;
@@ -380,7 +480,7 @@ void load_tick(u32 now) {
             return;
         }
         // The command bit tells the audio side to read the request.
-        command_bit = live_input::command();
+        command_bit = sender.command();
         load_flipped = now;
         gui_load = kLoadWaiting;
         load_started = load_last_poll = now;
@@ -389,18 +489,19 @@ void load_tick(u32 now) {
     if (gui_load != kLoadWaiting) return;
     if (load_polling && !load_polled && now - load_last_poll >= kRepostMs) load_polling = false;   // a lost poll job
     if (load_polled) {
-        live_input::barrier();
+        worker::barrier();
         load_polled = load_polling = false;
         if (loaded_seq == load_seq && loaded_stage == 1) {   // 004f: progress from the audio side
-            if (!progress_shown && loaded_text[0]) live_input::popup(loaded_text);
+            if (!progress_shown && loaded_text[0]) looper_io::popup(loaded_text);
             progress_shown = true;
         } else if (loaded_seq == load_seq) {
             // The autosave's outcome first, the load's a moment later.
             if (loaded_note[0]) {
-                live_input::popup(loaded_note);
+                looper_io::popup(loaded_note);
                 lp::copy(later_text, loaded_text, sizeof later_text);
                 later_at = now + kLaterMs;
-            } else if (loaded_text[0]) live_input::popup(loaded_text);
+            } else if (loaded_text[0]) looper_io::popup(loaded_text);
+            no_manifest = !load_has_set && loaded_stage == 2;
             lp::copy(gui_held_key, load_key, sizeof gui_held_key);
             // 004h: the rows (Aux 5 Shift and the engine page) take each loop's saved
             // length and level.
@@ -414,20 +515,20 @@ void load_tick(u32 now) {
     }
     if (load_has_set && !load_hinted && now - load_started >= kHintMs && !lp::same(load_key, gui_held_key)) {
         load_hinted = true;
-        live_input::popup("loops load when Aux 5 is on");
+        looper_io::popup("loops load when Aux 5 is on");
     }
     // A flip the audio side missed (Aux 5 off: it takes the bit as it finds it when it
     // starts again) is repeated every 5 s; a load already done ignores a repeat.
     if (now - load_flipped >= kReflipMs) {
         load_flipped = now;
-        command_bit = live_input::command();
+        command_bit = sender.command();
     }
     // Waits as long as it takes (the audio side runs only while Aux 5 does), more slowly after a minute.
     const u32 every = now - load_started < 60000 ? kPollMs : 3000;
     if (!load_polling && now - load_last_poll >= every) {
         load_polling = true;
         load_last_poll = now;
-        live_input::post(load_poll_job, 0);
+        looper_io::post(load_poll_job, 0);
     }
 }
 
@@ -453,12 +554,12 @@ void event(const char* a, u32 number = ~0u, const char* b = nullptr, u32 number2
     if (!kDebug) return;
     const u32 i = next_seq % kRing;
     ring_seq[i] = 0;
-    live_input::barrier();
+    worker::barrier();
     u32 n = ::looper::append(ring_text[i], kLine, 0, a);
     if (number != ~0u) n = ::looper::append_number(ring_text[i], kLine, n, number);
     if (b) n = ::looper::append(ring_text[i], kLine, n, b);
     if (number2 != ~0u) ::looper::append_number(ring_text[i], kLine, n, number2);
-    live_input::barrier();
+    worker::barrier();
     ring_seq[i] = next_seq++;
 }
 void dbg_job(u32) {
@@ -470,7 +571,7 @@ void dbg_job(u32) {
     for (u32 q = lowest; lowest != ~0u && q < lowest + kRing; ++q) {
         const u32 i = q % kRing;
         if (ring_seq[i] != q) continue;
-        live_input::barrier();
+        worker::barrier();
         char line[kLine + 12];
         u32 m = ::looper::append_number(line, sizeof line, 0, q);
         m = ::looper::append(line, sizeof line, m, " ");
@@ -481,11 +582,11 @@ void dbg_job(u32) {
     }
     const char* end = "end\n";
     for (u32 k = 0; end[k]; ++k) dbg_out[n++] = end[k];
-    if (live_input::File* f = live_input::file_open(kDebugFile, "r+b")) {
-        if (live_input::file_write(dbg_out, 1, kDebugBytes, f) != kDebugBytes) ++dbg_writes_failed;
-        live_input::file_close(f);
+    if (worker::File* f = worker::fileOpen(kDebugFile, "r+b")) {
+        if (worker::fileWrite(dbg_out, 1, kDebugBytes, f) != kDebugBytes) ++dbg_writes_failed;
+        worker::fileClose(f);
     } else ++dbg_writes_failed;
-    live_input::barrier();
+    worker::barrier();
     dbg_pending = false;
 }
 // The audio side's own tick count while playing, for when stock's tick word on
@@ -531,7 +632,7 @@ struct GuiSender {
     void tick(u32 now) {
         u32 b = 0, t = 0;
         bool on = false;
-        live_input::gui_transport(b, on, t);
+        looper_io::gui_transport(b, on, t);
         if (t != ticks) { ticks = t; ticks_moved_ms = now; }
         if (on != playing) {
             playing = on;
@@ -549,9 +650,9 @@ struct GuiSender {
         if (pos_pending && !waiting_start) {
             const bool moving = !on || now - ticks_moved_ms < 1000;
             const u32 value = moving ? t % kTicksPerBar : kNoPosition;
-            if (live_input::side(flag | value << 2)) { pos_pending = false; pos_ms = now; }
+            if (sender.side(flag | value << 2)) { pos_pending = false; pos_ms = now; }
         } else if (tempo_pending && bpm < kCommandMark) {   // 004g: values from 4096 are loop commands
-            if (live_input::side(kSideKind | flag | bpm << 2)) { tempo_pending = false; tempo_ms = now; }
+            if (sender.side(kSideKind | flag | bpm << 2)) { tempo_pending = false; tempo_ms = now; }
         }
     }
 };
@@ -591,7 +692,7 @@ struct EngineKeys {
             pending[e] = 0;
             char text[32];
             if (e == 0) {
-                const u32 n = live_input::step_bank(steps > 0 ? 1 : -1);   // clamps at loops 1 and 4
+                const u32 n = live_input::step_row(0, steps > 0 ? 1 : -1);   // clamps at loops 1 and 4
                 cue(n & 3u, "");
                 continue;
             }
@@ -610,7 +711,7 @@ struct EngineKeys {
                     k = ::looper::append(text, sizeof text, k, bar_choices[b < 6 ? b : 2]);
                     ::looper::append(text, sizeof text, k, b <= 1 ? " bar" : " bars");
                 }
-                live_input::popup(text);
+                looper_io::popup(text);
             } else if (e == 2) {
                 const bool rev = steps > 0;   // right: reverse, left: forward
                 const bool now_rev = w != 0xffffffffu ? (w & ::opxy::looper_mirror::kReverse) != 0 : rev_sent[n];
@@ -627,7 +728,9 @@ struct EngineKeys {
         }
     }
     bool shown(u32 now) {
-        const u32 count = ::opxy::looper_mirror::screen()[0];
+        const auto* view = ::opxy::looper_mirror::screen();
+        if (!view) return false;
+        const u32 count = view[0];
         if (count != screen) { screen = count; screen_ms = now; on = true; }
         return on && now - screen_ms < kScreenFreshMs;
     }
@@ -635,15 +738,17 @@ struct EngineKeys {
     // looper_mirror::gui() while fresh, else 0xffffffff (the popup then names the loop only).
     u32 slot_word(u32 n, u32 now) {
         volatile u32* sc = ::opxy::looper_mirror::screen();
-        if (sc[1]) return sc[2 + 2 + 3 * n];
+        if (sc && sc[1]) return sc[2 + 2 + 3 * n];
         volatile u32* g = ::opxy::looper_mirror::gui();
+        if (!g) return 0xffffffffu;
         if (g[0] != mirror0) { mirror0 = g[0]; mirror_ms = now; }
         if (!mirror_ms || now - mirror_ms > kMirrorFreshMs) return 0xffffffffu;
         return g[2 + 3 * n];
     }
     static bool playing_now() {
         volatile u32* sc = ::opxy::looper_mirror::screen();
-        return ((sc[1] ? sc[3] : ::opxy::looper_mirror::gui()[1]) & 1u) != 0;
+        const auto* g = ::opxy::looper_mirror::gui();
+        return ((sc && sc[1] ? sc[3] : g ? g[1] : 0u) & 1u) != 0;
     }
     void send(u32 op, u32 n) {
         if (((tail + 1) & 7u) == head) return;   // full: eight unsent is far past any real hand
@@ -655,7 +760,7 @@ struct EngineKeys {
         u32 k = ::looper::append(text, sizeof text, 0, "loop ");
         k = ::looper::append_number(text, sizeof text, k, n + 1);
         if (*what) { k = ::looper::append(text, sizeof text, k, " "); ::looper::append(text, sizeof text, k, what); }
-        live_input::popup(text);
+        looper_io::popup(text);
     }
     // What a press does, from the loop's last state (as Slot::press decides).
     static const char* press_cue(u32 w, bool playing) {
@@ -670,7 +775,7 @@ struct EngineKeys {
     }
     void tick(u32 now) {
         const bool page = shown(now);
-        const u32 keys = page ? live_input::engine_page_keys() : 0;
+        const u32 keys = page ? looper_io::engine_page_keys() : 0;
         const bool live = (keys >> 31) != 0;
         page_live = live;
         if (!live) for (u32 e = 0; e < 4; ++e) pending[e] = 0;
@@ -694,7 +799,7 @@ struct EngineKeys {
                 } else {
                     send(::looper::kSlotDown, n);
                     const u32 sel = live_input::choice(kSlot) & 3u;
-                    if (sel != n) live_input::step_bank(static_cast<i32>(n) - static_cast<i32>(sel));
+                    if (sel != n) live_input::step_row(0, static_cast<i32>(n) - static_cast<i32>(sel));
                     // A second press within the double-press window: the audio side mutes
                     // a loop or drops an armed or recording one (as the Aux 5 double click).
                     const bool twice = pressed_once[n] && now - press_at[n] <= kDoubleMs && !muted_at_down[n];
@@ -720,7 +825,7 @@ struct EngineKeys {
         turns(now);
         if (head != tail) {
             const u32 value = kCommandMark | (seq & 3u) << 5 | queue[head];
-            if (live_input::side(kSideKind | value << 2)) { head = (head + 1) & 7u; ++seq; }
+            if (sender.side(kSideKind | value << 2)) { head = (head + 1) & 7u; ++seq; }
         }
     }
 };
@@ -794,7 +899,7 @@ GuiClock gui_clock;
 bool audio_transport_valid;
 // The GUI's transport once it has sent one; before that stock's own on this
 // board, if it ever reports playing (with the 003c own clock for frozen ticks).
-opxy::Transport transport_of(const live_input::Parameters& p) {
+opxy::Transport transport_of(const ::looper::messages::Input& p) {
     gui_clock.frame(p.side, p.transport.bpm_x10);
     if (p.transport.playing) audio_transport_valid = true;
     if (gui_clock.seen) return gui_clock.block(p.transport.bpm_x10);
@@ -841,7 +946,7 @@ u32 minus_db(u32 peak) {
     while (peak >> bits && bits < 16) ++bits;
     return bits >= 15 ? 0 : (15 - bits) * 6;
 }
-void debug_audio(const live_input::Parameters&, const opxy::Transport& t, u32 presses) {
+void debug_audio(const ::looper::messages::Input&, const opxy::Transport& t, u32 presses) {
     if (!kDebug) return;
     ++dbg_blocks;
     if (!started_log) { started_log = true; event("a: running"); }
@@ -899,8 +1004,8 @@ void debug_audio(const live_input::Parameters&, const opxy::Transport& t, u32 pr
     if (!dbg_pending ? dbg_blocks - dbg_posted >= 700 : dbg_blocks - dbg_posted >= 7000) {
         dbg_pending = true;
         dbg_posted = dbg_blocks;
-        live_input::barrier();
-        live_input::post(dbg_job, 0);
+        worker::barrier();
+        looper_io::post(dbg_job, 0);
     }
 }
 // GUI side: popups queued 1.2 s apart.
@@ -919,27 +1024,27 @@ void show(const char* text) {
     ++shown_tail;
 }
 void make_debug_job(u32) {
-    live_input::make_folder("/fat32/samples/user");
-    live_input::make_folder(kDebugFolder);
-    if (live_input::File* f = live_input::file_open(kDebugFile, "wb")) {
+    worker::makeFolder("/fat32/samples/user");
+    worker::makeFolder(kDebugFolder);
+    if (worker::File* f = worker::fileOpen(kDebugFile, "wb")) {
         for (u32 k = 0; k < kDebugBytes; ++k) gui_buffer[k] = ' ';
         const char* end = "end\n";
         for (u32 k = 0; end[k]; ++k) gui_buffer[k] = end[k];
-        live_input::file_write(gui_buffer, 1, kDebugBytes, f);
-        live_input::file_close(f);
+        worker::fileWrite(gui_buffer, 1, kDebugBytes, f);
+        worker::fileClose(f);
     }
-    live_input::barrier();
+    worker::barrier();
     gui_made = true;
 }
 void read_debug_job(u32) {
     u32 n = 0;
-    if (live_input::File* f = live_input::file_open(kDebugFile, "rb")) {
-        n = live_input::file_read(gui_buffer, 1, kDebugBytes, f);
-        live_input::file_close(f);
+    if (worker::File* f = worker::fileOpen(kDebugFile, "rb")) {
+        n = worker::fileRead(gui_buffer, 1, kDebugBytes, f);
+        worker::fileClose(f);
     }
     gui_buffer[n] = 0;
     gui_buffer_length = n;
-    live_input::barrier();
+    worker::barrier();
     gui_read_done = true;
 }
 void take_debug_lines() {
@@ -973,10 +1078,10 @@ void debug_gui(u32 now) {
         gui_debug_made = true;
         gui_started_ms = gui_last_warn = now;
         show("g: looper 003d debug on");
-        live_input::post(make_debug_job, 0);
+        looper_io::post(make_debug_job, 0);
     }
     // What the GUI sends: the press count in the live word.
-    const u32 word = live_input::published();
+    const u32 word = sender.flags() << 6;
     const u32 presses = (word >> 25) & 7u;
     if (presses != gui_last_presses) {
         gui_last_presses = presses;
@@ -985,7 +1090,7 @@ void debug_gui(u32 now) {
     u32 bpm = 0;
     bool playing = false;
     u32 gui_ticks = 0;
-    live_input::gui_transport(bpm, playing, gui_ticks);
+    looper_io::gui_transport(bpm, playing, gui_ticks);
     if (playing && !gui_playing) { gui_first_tick = true; gui_edge_ticks = gui_ticks; }
     if (gui_first_tick && playing && gui_ticks != gui_edge_ticks) {   // where stock's tick word starts (003d)
         gui_first_tick = false;
@@ -1005,14 +1110,14 @@ void debug_gui(u32 now) {
         gui_bpm = bpm;
     }
     if (gui_read_done) {
-        live_input::barrier();
+        worker::barrier();
         gui_read_done = gui_reading = false;
         take_debug_lines();
     }
     if (gui_made && !gui_reading && now - last_read >= 1000) {
         gui_reading = true;
         last_read = now;
-        live_input::post(read_debug_job, 0);
+        looper_io::post(read_debug_job, 0);
     }
     if (!gui_debug_ready && now - gui_last_warn >= 15000) {
         gui_last_warn = now;
@@ -1020,7 +1125,7 @@ void debug_gui(u32 now) {
     }
     if (shown_tail != shown_head && now - last_shown >= 1200) {
         last_shown = now;
-        live_input::popup(shown[shown_head % 16]);
+        looper_io::popup(shown[shown_head % 16]);
         ++shown_head;
     }
 }
@@ -1031,14 +1136,14 @@ void queued_control(const Context&, const Control& control, const Actions& actio
     // to 1); Metronome + minus saves the selected one.
     if (control.key == keys::record && !control.pressed && chord_held) {
         chord_held = false;
-        live_input::button(false);
+        sender.button(false);
         return;
     }
     if (control.modifier != keys::metronome || !control.accepted) return;
     if (control.key == keys::record && control.pressed) {
         chord_held = true;
-        chord_at = live_input::now_ms();
-        live_input::button(true);
+        chord_at = looper_io::now_ms();
+        sender.button(true);
         show("g: rec chord down");
         return;
     }
@@ -1046,20 +1151,24 @@ void queued_control(const Context&, const Control& control, const Actions& actio
     char text[32];
     if (control.key == keys::plus) {
         const u32 now = live_input::choice(kSlot);
-        const u32 slot = live_input::step_bank(now >= 3 ? -3 : 1);
+        const u32 slot = live_input::step_row(0, now >= 3 ? -3 : 1);
         caption(text, slot, live_input::choice(kBars));
         if (actions.notify) actions.notify(text);
         return;
     }
     if (control.key != keys::minus) return;
+    if (copy_pending || copy_failed || lp::shared().renames != renames_seen) {
+        if (actions.notify) actions.notify(copy_failed ? "loops: retry Save As" : "copying loops, wait");
+        return;
+    }
     if (gui_load != kLoadIdle || want_load) {   // 004e: the project's loops come first
-        const bool long_wait = gui_load == kLoadWaiting && live_input::now_ms() - load_started >= kHintMs;
+        const bool long_wait = gui_load == kLoadWaiting && looper_io::now_ms() - load_started >= kHintMs;
         if (actions.notify) actions.notify(long_wait ? "loading loops: is Aux 5 on?" : "loading loops, wait");
         return;
     }
     if (gui_save != kIdle) {
         // 004c: after 10 s with no answer, a hint (the audio side saves only while Aux 5 runs).
-        const bool long_wait = gui_save == kWaiting && live_input::now_ms() - save_started >= kHintMs;
+        const bool long_wait = gui_save == kWaiting && looper_io::now_ms() - save_started >= kHintMs;
         if (actions.notify) actions.notify(long_wait ? "still saving: is Aux 5 on?" : "still saving, wait");
         return;
     }
@@ -1067,8 +1176,8 @@ void queued_control(const Context&, const Control& control, const Actions& actio
     if (actions.notify) actions.notify("saving loops");
     gui_save = kPreparing;
     prepared = false;
-    save_started = prepare_posted = live_input::now_ms();
-    live_input::post(prepare_job, command_bit ^ 1u);
+    save_started = prepare_posted = looper_io::now_ms();
+    looper_io::post(prepare_job, command_bit ^ 1u);
 }
 // ---- 004d: the card route to the Looper screen ----
 // Record (16 words, little endian on both boards): magic, sequence, the audio
@@ -1085,11 +1194,11 @@ u32 card_out[kCardWords], card_last[5];
 volatile bool card_pending;
 u32 card_blocks, card_posted, card_written, card_seq;
 void card_job(u32) {
-    if (live_input::File* f = live_input::file_open(kCardFile, "r+b")) {
-        live_input::file_write(card_out, 1, 4 * kCardWords, f);
-        live_input::file_close(f);
+    if (worker::File* f = worker::fileOpen(kCardFile, "r+b")) {
+        worker::fileWrite(card_out, 1, 4 * kCardWords, f);
+        worker::fileClose(f);
     }
-    live_input::barrier();
+    worker::barrier();
     card_pending = false;
 }
 // After each block: post a write when a slot word or the head's play and slot bits
@@ -1097,6 +1206,7 @@ void card_job(u32) {
 void publish_card() {
     namespace m = ::opxy::looper_mirror;
     const volatile u32* w = m::mirror();
+    if (!w) return;
     ++card_blocks;
     if (card_pending) {
         if (card_blocks - card_posted < 7000u) return;
@@ -1117,8 +1227,8 @@ void publish_card() {
     for (u32 i = 9; i < kCardWords; ++i) card_out[i] = 0;
     card_written = card_posted = card_blocks;
     card_pending = true;
-    live_input::barrier();
-    live_input::post(card_job, 0);
+    worker::barrier();
+    looper_io::post(card_job, 0);
 }
 // GUI side.
 u32 card_in[kCardWords];
@@ -1128,26 +1238,26 @@ bool card_make_posted, gui_was_playing;
 u32 card_make_ms, card_read_ms, card_seen_seq, card_fresh_ms, card_hits, card_ticks, gui_bar, gui_within;
 u32 card_words_in[5];   // head and the four slot words of the last good record
 void make_card_job(u32) {
-    live_input::make_folder("/fat32/samples/user");
-    live_input::make_folder("/fat32/samples/user/looper");
-    if (!live_input::file_exists(kCardFile))
-        if (live_input::File* f = live_input::file_open(kCardFile, "wb")) {
+    worker::makeFolder("/fat32/samples/user");
+    worker::makeFolder("/fat32/samples/user/looper");
+    if (!worker::fileExists(kCardFile))
+        if (worker::File* f = worker::fileOpen(kCardFile, "wb")) {
             u32 zero[kCardWords] = {};
-            live_input::file_write(zero, 1, 4 * kCardWords, f);
-            live_input::file_close(f);
+            worker::fileWrite(zero, 1, 4 * kCardWords, f);
+            worker::fileClose(f);
         }
-    const bool made = live_input::file_exists(kCardFile);   // no card or folder: tried again in 5 s
-    live_input::barrier();
+    const bool made = worker::fileExists(kCardFile);   // no card or folder: tried again in 5 s
+    worker::barrier();
     card_made = made;
 }
 void read_card_job(u32) {
     u32 n = 0;
-    if (live_input::File* f = live_input::file_open(kCardFile, "rb")) {
-        n = live_input::file_read(card_in, 1, 4 * kCardWords, f);
-        live_input::file_close(f);
+    if (worker::File* f = worker::fileOpen(kCardFile, "rb")) {
+        n = worker::fileRead(card_in, 1, 4 * kCardWords, f);
+        worker::fileClose(f);
     }
     card_read_bytes = n;
-    live_input::barrier();
+    worker::barrier();
     card_read_done = true;
 }
 // Every GUI tick: keep the reads going and rebuild looper_mirror::gui().
@@ -1157,11 +1267,11 @@ void card_gui(u32 now) {
     if (!card_make_posted || (!card_made && now - card_make_ms >= 5000u)) {
         card_make_posted = true;
         card_make_ms = now;
-        live_input::post(make_card_job, 0);
+        looper_io::post(make_card_job, 0);
     }
     if (card_reading && !card_read_done && now - card_read_ms >= 2000u) card_reading = false;   // a lost read
     if (card_read_done) {
-        live_input::barrier();
+        worker::barrier();
         card_read_done = card_reading = false;
         if (card_read_bytes == 4 * kCardWords && card_in[0] == kCardMagic && card_in[8] == card_check(card_in) &&
             card_in[1] != card_seen_seq) {
@@ -1175,7 +1285,7 @@ void card_gui(u32 now) {
     if (card_made && !card_reading && now - card_read_ms >= 500u) {
         card_reading = true;
         card_read_ms = now;
-        live_input::post(read_card_job, 0);
+        looper_io::post(read_card_job, 0);
     }
     // The GUI's own bar count from play start (as the audio side's), for the playheads.
     const bool on = gui_sender.playing;
@@ -1185,6 +1295,7 @@ void card_gui(u32 now) {
     gui_was_playing = on;
     gui_within = within;
     volatile u32* g = m::gui();
+    if (!g) return;
     g[14] = card_hits;
     g[15] = card_ticks;
     const bool fresh = card_hits && now - card_fresh_ms < 10000u;
@@ -1209,16 +1320,19 @@ void card_gui(u32 now) {
     g[0] = next ? next : 1u;
 }
 }
-// Every GUI controller update ("tick" in extension.json).
-void input_tick() {
-    const u32 tick_now = live_input::now_ms();
+// Only the companion instrument's engine page offers turns.
+void input_tick(const live_input::PanelState& state);
+extern constexpr live_input::Panel input_panel = {"loopview", input_tick, on_engine_turn};
+void input_tick(const live_input::PanelState& state) {
+    looper_io::panel = state;
+    const u32 tick_now = looper_io::now_ms();
+    sender.tick(tick_now);
     // A Record chord whose release never came lets go, so the encoder 4 press works again.
     if (chord_held && tick_now - chord_at > kChordMs) {
         chord_held = false;
-        live_input::button(false);
+        sender.button(false);
         show("g: rec release lost");
     }
-    ::opxy::looper_mirror::engine_turn() = on_engine_turn;   // 004h: the Looper screen's turns
     engine_keys.tick(tick_now);   // 004g: first, so a loop command goes before transport frames
     gui_sender.tick(tick_now);
     debug_gui(tick_now);
@@ -1226,57 +1340,60 @@ void input_tick() {
     project_tick(tick_now);   // 004e
     load_tick(tick_now);
     if (gui_save == kPreparing && prepared) {
-        live_input::barrier();
+        worker::barrier();
         prepared = false;
         if (!save_seq) {
-            live_input::popup("save: can't write the card");
+            looper_io::popup("save: can't write the card");
             gui_save = kIdle;
             return;
         }
-        command_bit = live_input::command();
+        command_bit = sender.command();
         gui_save = kWaiting;
-        save_started = last_poll = live_input::now_ms();
+        save_started = last_poll = looper_io::now_ms();
         return;
     }
     if (gui_save == kPreparing) {   // 004c: the prepare job has not run yet
         if (tick_now - save_started >= kPrepareGiveUpMs) {
-            live_input::popup("save: card busy, try again");
+            looper_io::popup("save: card busy, try again");
             gui_save = kIdle;
         } else if (tick_now - prepare_posted >= kRepostMs) {
             prepare_posted = tick_now;
-            live_input::post(prepare_job, command_bit ^ 1u);
+            looper_io::post(prepare_job, command_bit ^ 1u);
         }
         return;
     }
     if (gui_save != kWaiting) return;
-    const u32 now = live_input::now_ms();
+    const u32 now = looper_io::now_ms();
     if (polling && !polled && now - last_poll >= kRepostMs) polling = false;   // 004c: a lost poll job
     if (polled) {
-        live_input::barrier();
+        worker::barrier();
         polled = polling = false;
         if (answer_length) {
-            live_input::popup(answer);
+            looper_io::popup(answer);
             gui_save = kIdle;
             if (answer[0] == 's' && answer[1] == 'a' && answer[2] == 'v' && answer[3] == 'e' && answer[4] == 'd') {
                 lp::copy(sidecar_key, save_key, sizeof sidecar_key);   // 004e
+                no_manifest = false;
                 lp::copy(gui_held_key, save_key, sizeof gui_held_key);
-                live_input::post(sidecar_job, 0);
+                looper_io::post(sidecar_job, 0);
             }
             return;
         }
     }
     if (now - save_started > kGiveUpMs) {
-        live_input::popup("save: no answer, try again");
+        looper_io::popup("save: no answer, try again");
         gui_save = kIdle;
         return;
     }
     if (!polling && now - last_poll >= kPollMs) {
         polling = true;
         last_poll = now;
-        live_input::post(poll_job, command_bit);
+        looper_io::post(poll_job, command_bit);
     }
 }
 extern constexpr Hooks hooks = Hooks().with_queued_control(queued_control);
+u32 encode_input(const u32* rows, u32);
+constexpr live_input::Banks banks = {0, 6};
 extern constexpr live_input::Controls input_controls = {
     {
         {"loop", slot_choices, 4, 0},
@@ -1287,12 +1404,17 @@ extern constexpr live_input::Controls input_controls = {
         {"rec to", after_take, 2, 0},
         {"limit", switches, 2, 1},
     },
-    "m1 > loop", "m1 > more",
+    "m1 > loop", "m1 > more", nullptr, &banks, encode_input,
 };
-// extension.json's "bank": rows bars and level keep one value per loop slot.
-static_assert(kSlot == 0 && kBars == 1 && kLevel == 2, "extension.json bank rows");
+static_assert(::looper::messages::compatible(input_controls));
+static_assert(kSlot == 0 && kBars == 1 && kLevel == 2);
+u32 encode_input(const u32* rows, u32) {
+    const u32 data = sender.active ? ::looper::messages::pack_side(input_controls, sender.payload)
+                                   : ::looper::messages::pack_rows(input_controls, rows);
+    return data | sender.flags();
+}
 
-::looper::Settings settings_of(const live_input::Parameters& p) {
+::looper::Settings settings_of(const ::looper::messages::Input& p) {
     const u32* c = p.choices;
     ::looper::Settings s;
     s.slot = c[kSlot] & 3;
@@ -1310,7 +1432,7 @@ u32 blocks_since_reset = 0x40000000u;
 u32 last_slot_command;   // 004g: the last loop command frame seen
 u32 mirror_slot, mirror_bpm;   // 004a: for the mirror
 
-void prepare_input(const live_input::Parameters& parameters) {
+void accept_input(const ::looper::messages::Input& parameters) {
     // Presses arrive as a 3-bit count. The first block after a reset takes it as
     // the baseline, so a stale count never replays a press; but resets coming
     // block after block (003c) keep the count, or every press would be lost.
@@ -1341,17 +1463,22 @@ void prepare_input(const live_input::Parameters& parameters) {
     mirror_bpm = t.bpm_x10;
     debug_audio(parameters, t, presses);
 }
+void prepare_input(const live_input::Parameters& values) {
+    static ::looper::messages::Decoder decoder{};
+    accept_input(decoder.read(input_controls, values.performance, looper_io::audio_transport()));
+}
 void reset_input() {
     if (blocks_since_reset > 8) baseline = false;
     blocks_since_reset = 0;
     engine.reset();
     if (kDebug && ++resets <= 3) event("a: reset (input restarted)");
 }
-// 004a: the state the Looper screen machine shows (opxy/looper_mirror.hpp), after
+// 004a: the state the Looper screen machine shows (mirror.hpp), after
 // each block. Reads only; nothing here changes what the looper does.
 void publish_mirror() {
     namespace m = ::opxy::looper_mirror;
     volatile u32* w = m::mirror();
+    if (!w) return;
     for (u32 i = 0; i < 4; ++i) {
         const ::looper::Slot& s = engine.slot(i);
         const u32 state = s.state() == ::looper::Slot::kEmpty ? m::kEmpty : s.state() == ::looper::Slot::kArmed ? m::kArmed

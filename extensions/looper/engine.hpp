@@ -4,9 +4,9 @@
 // Boss logic (record, overdub, stop, undo, clear). The pool is reached only from
 // a posted background job (the Sample Studio pattern, Max Mockett, MIT). The
 // audio path is integer only, never blocks and is bounded per 64-frame block.
-#include <opxy/q31.hpp>
-#include <opxy/transport.hpp>
-#include <opxy/types.hpp>
+#include <opxy/math/Q31.hpp>
+#include <opxy/time/Transport.hpp>
+#include <opxy/core/Types.hpp>
 #include "limiter.hpp"
 
 namespace looper {
@@ -152,7 +152,7 @@ inline void wav_header(unsigned char* h, u32 frames) {
 // ---- Loop sets (004e): every loop of a project, saved and restored together ----
 // A set is a small manifest, sets/<key>.set, naming one WAV per filled slot (the WAVs
 // sit beside the single saves, so a Mac sees them as ordinary samples). The screen
-// board names the set (the project's key, opxy/looper_project.hpp) and asks through
+// board names the set (the project's key, project.hpp) and asks through
 // .request; the audio board answers loads in .loaded and saves in .result-<bit>.
 const char sets_folder[] = "/fat32/samples/user/looper/sets/";
 // 004f: WAV names a Save As copy shares with another project (48-byte records), never
@@ -232,6 +232,77 @@ inline void set_path(char* out, u32 size, const char* key) {
     u32 n = append(out, size, 0, sets_folder);
     n = append(out, size, n, key);
     append(out, size, n, ".set");
+}
+// Card rename refuses an existing destination. Keep the old metadata until
+// the new file is closed and installed. Retry an interrupted rollback on read.
+template<class M> bool recover_metadata(const char* path) {
+    char backup[136];
+    const u32 n = append(backup, sizeof backup, 0, path);
+    if (n + 5 > sizeof backup) return false;
+    append(backup, sizeof backup, n, ".bak");
+    return M::file_exists(path) || !M::file_exists(backup) || M::rename_file(backup, path);
+}
+template<class M> bool replace_metadata(const char* temporary, const char* path) {
+    char backup[136];
+    const u32 n = append(backup, sizeof backup, 0, path);
+    if (n + 5 > sizeof backup || !recover_metadata<M>(path)) return false;
+    append(backup, sizeof backup, n, ".bak");
+    const bool prior = M::file_exists(path);
+    if (prior) {
+        if (M::file_exists(backup)) M::remove_file(backup);
+        if (!M::rename_file(path, backup)) return false;
+    }
+    if (!M::rename_file(temporary, path)) {
+        if (prior) M::rename_file(backup, path);
+        return false;
+    }
+    if (prior) M::remove_file(backup);
+    return true;
+}
+// An empty read can indicate a card error. Require an explicit final record
+// before deleting a WAV or publishing a shorter index. An older reader treats
+// this record as a nonmatching name. Never truncate an unverified index.
+inline constexpr char keep_end[name_bytes] = ".end";
+const u32 keep_limit = 512;
+template<class M> bool finish_keep() {
+    auto f = M::file_open(keep_file, "ab");
+    if (!f) return false;
+    const bool ok = M::file_write(keep_end, 1, name_bytes, f) == name_bytes;
+    return M::file_close(f) && ok;
+}
+template<class M, class Visitor> bool read_keep(Visitor visit) {
+    if (!recover_metadata<M>(keep_file)) return false;
+    for (u32 pass = 0; pass < 2; ++pass) {
+        auto f = M::file_open(keep_file, "rb");
+        if (!f) {
+            // Create a missing index without erasing an unreadable one.
+            auto empty = M::file_open(keep_file, "ab");
+            if (!empty || !M::file_close(empty)) return false;
+            f = M::file_open(keep_file, "rb");
+            if (!f) return false;
+        }
+        bool done = false, ok = true;
+        {
+            char record[name_bytes];
+            for (u32 i = 0; i <= keep_limit + 4; ++i) {
+                const u32 n = M::file_read(record, 1, name_bytes, f);
+                if (!n) break;
+                if (n != name_bytes) { ok = false; break; }
+                if (record[0] == '.') {
+                    done = true;
+                    for (u32 j = 0; j < name_bytes; ++j)
+                        if (record[j] != keep_end[j]) ok = false;
+                    if (i == keep_limit + 4) ok = false;
+                    continue;
+                }
+                if (done || i >= keep_limit || !name_ok(record) || !visit(record, i, pass)) { ok = false; break; }
+            }
+            if (!M::file_close(f) || !ok) return false;
+            if (done) return true;
+        }
+        if (pass || !finish_keep<M>()) return false;
+    }
+    return false;
 }
 // The project's name from its key ("song-1a2b3c4d" -> "song"), for the WAV names.
 inline void key_name(const char* key, char* out, u32 size) {
@@ -1064,7 +1135,7 @@ private:
         u32 mark[slots];           // each slot's version when it went into the set
         u32 xmark[slots];          // 004h: and its settings' version
         // Loading.
-        bool clearing, dropped, had, unreadable, kept;
+        bool clearing, dropped, had, unreadable, kept, no_manifest;
         u32 entry, step, loaded, missing, bad, no_memory, skipped;
         typename M::File* file_handle;
         u32* p;
@@ -1515,8 +1586,9 @@ private:
             save_.written += n;
             return;
         }
-        M::file_close(save_.file);
+        const bool closed = M::file_close(save_.file);
         save_.file = nullptr;
+        if (!closed) { save_fail(" not saved: card full?"); return; }
         // Never over a file already there: the name was free, and rename refuses one that is.
         if (M::file_exists(save_.path) || !M::rename_file(save_temporary, save_.path)) {
             M::remove_file(save_temporary);
@@ -1782,7 +1854,7 @@ private:
         u32 n = 0;
         while (text[n]) ++n;
         bool ok = f && M::file_write(text, 1, n, f) == n;
-        if (f) M::file_close(f);
+        if (f && !M::file_close(f)) ok = false;
         if (ok) { M::remove_file(path); ok = M::rename_file(result_temporary, path); }   // our own answer file
         if (!ok) M::remove_file(result_temporary);
     }
@@ -1831,13 +1903,15 @@ private:
     }
     // sets/<key>.set into set_.file: none (count 0) when missing, unreadable when bad.
     void read_set() {
+        set_.no_manifest = false;
         set_.unreadable = false;
         set_.file.count = 0;
         if (!set_.key[0]) return;
         char path[96];
         set_path(path, sizeof path, set_.key);
+        if (!recover_metadata<M>(path)) { set_.unreadable = true; return; }
         typename M::File* f = M::file_open(path, "rb");
-        if (!f) return;
+        if (!f) { set_.no_manifest = true; return; }
         SetFile& s = set_.file;
         const u32 n = M::file_read(&s, 1, sizeof s, f);
         M::file_close(f);
@@ -1864,8 +1938,8 @@ private:
             const bool had_prior = read_set_file(path, autosave_.prior);
             typename M::File* f = M::file_open(set_temporary, "wb");
             bool ok = f && M::file_write(&set_.file, 1, sizeof set_.file, f) == sizeof set_.file;
-            if (f) M::file_close(f);
-            if (ok) { M::remove_file(path); ok = M::rename_file(set_temporary, path); }
+            if (f && !M::file_close(f)) ok = false;
+            if (ok) ok = replace_metadata<M>(set_temporary, path);
             if (!ok) M::remove_file(set_temporary);
             set_.saved_ok = ok;
             wrote = ok;
@@ -1942,15 +2016,11 @@ private:
             if (replaced && !named) gone[count++] = e.name;
         }
         if (!count) return;
-        if (typename M::File* f = M::file_open(keep_file, "rb")) {
-            char record[name_bytes];
-            while (count && M::file_read(record, 1, name_bytes, f) == name_bytes) {
-                record[name_bytes - 1] = 0;
-                for (u32 k = 0; k < count; ++k)
-                    if (same_name(record, gone[k])) { gone[k] = gone[--count]; break; }
-            }
-            M::file_close(f);
-        }
+        if (!read_keep<M>([&](const char* record, u32, u32) {
+            for (u32 k = 0; k < count; ++k)
+                if (same_name(record, gone[k])) { gone[k] = gone[--count]; break; }
+            return true;
+        })) return;
         for (u32 k = 0; k < count; ++k) {
             char path[96];
             append(path, sizeof path, append(path, sizeof path, 0, save_folder), gone[k]);
@@ -1977,7 +2047,7 @@ private:
         for (u32 k = 0; k < sizeof a; ++k) reinterpret_cast<unsigned char*>(&a)[k] = 0;
         a.magic = loaded_magic;
         a.seq = set_.seq;
-        a.stage = stage;
+        a.stage = !stage && set_.no_manifest && !set_.kept ? 2u : stage;
         append(a.note, sizeof a.note, 0, note);
         append(a.text, sizeof a.text, 0, text);
         if (stage == 0) {   // 004h: the loops' rows, for the GUI (every recorded loop, loaded or kept)
@@ -1989,7 +2059,7 @@ private:
         }
         typename M::File* f = M::file_open(loaded_temporary, "wb");
         bool ok = f && M::file_write(&a, 1, sizeof a, f) == sizeof a;
-        if (f) M::file_close(f);
+        if (f && !M::file_close(f)) ok = false;
         if (ok) { M::remove_file(loaded_file); ok = M::rename_file(loaded_temporary, loaded_file); }
         if (!ok) M::remove_file(loaded_temporary);
     }

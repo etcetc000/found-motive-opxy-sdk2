@@ -1,41 +1,43 @@
-// 001c: the GUI's frames to the audio side, coded by the SDK itself (live_input_transport.hpp).
-// Release 001b (looper 004i on stock 1.2.1): the six bar choices left no row to mark a
-// side frame, so the SDK refused every frame. The screen showed "seq stop" under Play,
-// presses only showed their popup, and an armed loop sat at bar 0. These checks fail on
-// the old coding and pass with the 001c marker.
+// Kit 056 used a spare bar index to distinguish side messages from control rows.
+// Check the actual extension layout. A six-choice row must leave 15 payload bits.
 namespace sideframes {
 namespace X = opxy::extensions;
-namespace lt = ::opxy::platform::live_input_transport;
+namespace msg = ::looper::messages;
 using hard::Gui;
 using controls::click;
 using controls::step;
 
 void coding() {
     const auto& rows = X::looper::input_controls;
-    EXPECT(lt::side_capacity(rows) == 15, "001c: the looper's rows leave 15 payload bits for side frames");
+    static_assert(msg::compatible(X::looper::input_controls));
+    msg::Decoder decoder{};
+    u32 choices[] = {3, 5, 9, 12, 3, 1, 0};
+    decoder.read(rows, msg::pack_rows(rows, choices), {});
     bool all = true;
-    for (u32 v = 0; v < (1u << 15) && all; ++v) {
-        u32 back = 0;
-        all = lt::side_unpack(rows, lt::tag | lt::side_pack(rows, v), back) && back == v;
+    for (u32 v = 0; v < msg::payload_limit && all; ++v) {
+        const u32 packed = msg::pack_side(rows, v);
+        // The Kit 056 marker for six choices with default index two is 6 XOR 2.
+        const u32 expected = (v & 3u) | (4u << 2) | ((v >> 2) << 5);
+        const auto back = decoder.read(rows, packed | msg::switches(true, v, v >> 3), {});
+        all = packed == expected && back.side == (0x80000000u | v) && back.held &&
+              back.presses == (v & 7u) && back.command == ((v >> 3) & 1u);
+        for (u32 i = 0; i < 7; ++i) all = all && back.choices[i] == choices[i];
     }
-    EXPECT(all, "001c: every 15 bit payload comes back as sent");
-    // A real choices word is never read as a side frame.
+    EXPECT(all, "every side payload preserves the selected rows and button state");
     bool none = true;
-    u32 choices[live_input::row_count] = {};
-    for (u32 b = 0; b < 6 && none; ++b)
-        for (u32 s = 0; s < 4 && none; ++s) {
-            choices[0] = s; choices[1] = b; choices[2] = 15; choices[3] = 15; choices[4] = 2; choices[5] = 0; choices[6] = 1;
-            u32 ignored;
-            none = !lt::side_unpack(rows, lt::tag | lt::option_bits(rows, choices, 0), ignored);
+    for (u32 b = 0; b < 6; ++b)
+        for (u32 slot = 0; slot < 4; ++slot) {
+            choices[0] = slot;
+            choices[1] = b;
+            const auto decoded = decoder.read(rows, msg::pack_rows(rows, choices), {});
+            none = none && !decoded.side && decoded.choices[0] == slot && decoded.choices[1] == b;
         }
-    EXPECT(none, "001c: no real choice of loop and bars reads as a side frame");
+    EXPECT(none, "no loop or bar choice decodes as a side frame");
     // 004g's rows (five bar choices, "2" first chosen) keep their old marker, all ones.
     static constexpr const char* bars5[] = {"1", "2", "4", "8", "16"};
     live_input::Controls old = rows;
     old.rows[1] = {"bars", bars5, 5, 1};
-    u32 shift = 0, bits = 0, mark = 0;
-    EXPECT(lt::side_marker(old, shift, bits, mark) && shift == 8 && bits == 3 && mark == 7u,
-           "001c: 004g's rows mark side frames exactly as before (bars field all ones)");
+    EXPECT(msg::marker(old) == 7u, "004g uses the all-ones marker");
 }
 
 u32 m_bar() { return ::opxy::looper_mirror::mirror()[1] >> 16; }

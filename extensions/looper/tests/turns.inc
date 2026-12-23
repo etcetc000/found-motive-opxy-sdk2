@@ -227,8 +227,7 @@ void sync(Gui& g, u32 n) {
 }
 void wait(Gui& g, u32 millis) { sync(g, millis * 44100 / 64000 + 1); }
 bool turn(Gui& g, u32 e, i32 steps) {
-    const m::EngineTurn hook = m::engine_turn();
-    const bool took = hook && hook(4, e, steps);
+    const bool took = opxy::extensions::looper::input_panel.turn(4, e, steps);
     wait(g, 40);
     return took;
 }

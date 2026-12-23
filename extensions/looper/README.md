@@ -1,12 +1,33 @@
-# Looper 004i test (Found Motive, private)
+# Found Motive Looper for SDK 2
 
-Four stereo loops on the OP-XY's Aux 5 input, all locked to the project tempo
-and bar grid, each with Looper 002's one-button Boss logic, and a save of the
-selected loop as a WAV file. Built on open-xy staging 487db4cc (SDK #424
-live_input, merged via #627) plus the Found Motive patch
-(`sdk-patch-over-staging-487db4cc.diff`): the button, transport, bank rows, a
-second button source, the sample pool for live input, and (003b) a command bit,
-a GUI tick, popups and card file calls for live input.
+Four stereo loops share the Aux 5 input and follow the project tempo.
+Use the matching Looper Screen machine for the four-ring display.
+This port needs the SDK 2 extension services. Do not apply the Kit 056 SDK patch.
+
+The SDK panel routes encoder turns only on the Looper Screen engine page.
+On the unshifted Aux 5 input page, press encoder 4 to operate the selected loop.
+
+Project recovery currently has host test coverage only. The native project events
+are still pending. Do not use this draft to migrate projects.
+
+## Project recovery
+
+Back up the projects folder and the complete `samples/user/looper` folder
+together before migration. Keep the original paths. A named project derives
+its loop set key from its relative path. An unchanged workspace can reopen
+its set when the length and checksum in `workspace.fml` match.
+
+If **loops: check workspace** appears, the recorder leaves the unverified
+set on the card. Open the original named project from the backup to load
+its loops. If the old project had no name, keep its set and the corresponding
+WAV files for manual recovery. A legacy reference without a checksum cannot
+prove ownership. Recording in a replacement workspace must not change the old set.
+
+A save writes a temporary file first. A failed close or rename stops publication.
+If power fails during a set replacement, the next load can restore the previous
+manifest from its `.bak` file. Keep that file with the recordings.
+
+## Implementation
 
 - `engine.hpp`: slots, bar grid, takes, overdub, undo, memory handoff, save.
 - `limiter.hpp`: soft ceilings (from kit 019).
@@ -26,7 +47,7 @@ keeps its file. The set (`sets/<key>.set`: slot, frames, bars, tempo, playing or
 muted, file name per loop) is written to a temporary file and renamed. When the
 project loads again the set is read and installed by the same worker jobs.
 
-Host test: `c++ -std=c++11 -O2 -I <open-xy>/sdk/include tests/looper.cpp && ./a.out`
+Host test: `c++ -std=c++17 -O2 -I <open-xy>/sdk/include tests/looper.cpp && ./a.out`
 
 ## History
 
@@ -81,6 +102,10 @@ Host test: `c++ -std=c++11 -O2 -I <open-xy>/sdk/include tests/looper.cpp && ./a.
   answer carries the autosave's outcome before the load's. After a set is renamed into
   place, the WAV the old set named for a slot that now has another WAV is removed, unless
   `sets/.keep` (Save As copies) lists it. Naming an unnamed project moves its set.
+  The SDK 2 port appends an end record to legacy protection lists before cleanup.
+  It retains WAVs if the list cannot be read or validated. At 512 distinct names,
+  a copy that needs another name stops. If Save As fails, keep the original project
+  and WAVs. Check the card, then repeat Save As before switching projects.
   Engine::process and process_input are identical to 004e. tests/autosave.inc.
 - 004g (test): on the Looper screen (an instrument track's engine page), E1-E4 are
   loops 1-4's own buttons. Press En: what the Aux 5 E4 press does, aimed at loop n
@@ -104,10 +129,7 @@ Host test: `c++ -std=c++11 -O2 -I <open-xy>/sdk/include tests/looper.cpp && ./a.
   1 and 4). E2: the selected loop's length row, now 1/2 bar, 1, 2, 4, 8, 16 (the Aux 5
   bars row too): it sets the next take; a recorded loop keeps its length (the popup
   says both, "loop 2: 2 bars, next 4"). E3: right reverse, left forward. E4: the
-  selected loop's level (the Aux 5 level row, smoothed as before). The SDK patch adds
-  `sdk_fm_engine_turn` (a hook stock's engine-page turn handling offers each turn to
-  first; null without the looper, so other builds are unchanged), `step_row` and
-  `set_banked`. A turn while any encoder is held down is ignored and that encoder's
+  selected loop's level (the Aux 5 level row, smoothed as before). The SDK supplies banked choices through `step_row` and `set_banked`. A turn while any encoder is held down is ignored and that encoder's
   2 s hold no longer fires, so turns never press.
   1/2 bar: a take of half a bar from any downbeat; on the grid it goes round twice a
   bar; its WAV is named `...-1_2bar-...` and its set entry says 1 bar (older versions

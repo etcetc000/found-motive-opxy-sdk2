@@ -1,6 +1,6 @@
 // 004e: loop sets. Metronome + minus saves every loop as the open project's set; the
 // project opening again (after a power cut too) brings them back. Driven end to end:
-// the SDK's project hooks (the same code, opxy/looper_project.hpp), the GUI tick, the
+// the SDK's project hooks (the same code, project.hpp), the GUI tick, the
 // card, both workers and the audio side with its own transport dead (hard::Gui).
 namespace sets {
 namespace X = opxy::extensions;
@@ -8,12 +8,7 @@ namespace lp = opxy::looper_project;
 using hard::Gui;
 namespace keys = opxy::extensions::keys;
 // The hooks' file calls, as stock's own project code makes them (not the audio block).
-struct Files {
-    static live_input::File* open(const char* path, const char* mode) { return live_input::file_open(path, mode); }
-    static u32 read(void* to, u32 bytes, live_input::File* f) { return live_input::file_read(to, 1, bytes, f); }
-    static u32 write(const void* from, u32 bytes, live_input::File* f) { return live_input::file_write(from, 1, bytes, f); }
-    static void close(live_input::File* f) { live_input::file_close(f); }
-    static void remove(const char* path) { live_input::remove_file(path); }
+struct Files : X::looper::Pool {
     static bool measure(const char* path, u32& bytes, u32& crc) {
         if (!fake::files.count(path)) return false;
         const auto& d = fake::files[path];
@@ -60,7 +55,7 @@ void power_cycle() {
     X::looper::gui_load = X::looper::kLoadIdle;
     X::looper::load_prepared = X::looper::load_polled = X::looper::load_polling = false;
     X::looper::project_started = X::looper::expect_swap = X::looper::want_load = false;
-    X::looper::copy_pending = false;
+    X::looper::no_manifest = X::looper::copy_pending = X::looper::copy_failed = X::looper::copy_done = false;
     X::looper::gui_seq = 0;
     X::looper::gui_held_key[0] = 0;
     X::looper::later_text[0] = 0;
@@ -205,6 +200,19 @@ void project_switches() {
     EXPECT(fake::popups.empty(), "004e: nothing to clear and nothing to load: no popup");
 }
 
+void first_save_as() {
+    card_with_projects();
+    power_cycle();
+    Gui g;
+    open_project(g, "/projects/empty.xy");
+    g.play();
+    g.blocks(300);
+    hook_save("/projects/first.xy");
+    g.blocks(300);
+    EXPECT(!X::looper::copy_failed && record(g, 0, 0) && minus(g) == "saved 1 loop",
+           "Save As before first recording permits a loop save");
+}
+
 void new_project_and_rename() {
     card_with_projects();
     power_cycle();
@@ -246,8 +254,36 @@ void new_project_and_rename() {
     open_project(g, "/projects/song.xy");
     load_answer(g);
     settle(g);
+    const std::string source = lp::shared().key;
+    const std::string index = ::looper::keep_file;
+    auto& names = fake::files[index];
+    names.assign(::looper::name_bytes, 0);
+    names[0] = 'a';
+    const auto original_names = names;
+    fake::fail_read_open = index;
     hook_save("/projects/song2.xy");
     g.blocks(300);
+    fake::fail_read_open.clear();
+    EXPECT(X::looper::copy_failed && names == original_names, "an unreadable protection index blocks Save As");
+    names.pop_back();
+    hook_save("/projects/song2.xy");
+    g.blocks(300);
+    EXPECT(X::looper::copy_failed && names.size() == ::looper::name_bytes - 1, "a truncated name blocks Save As");
+    names = original_names;
+    fake::fail_rename = X::looper::kCopyTemporary;
+    hook_save("/projects/song2.xy");
+    hook_save(kWorkspace);
+    lp::Sidecar pending{};
+    std::memcpy(&pending, fake::files.at("/projects/workspace.fml").data(), sizeof pending);
+    EXPECT(source == pending.key, "workspace during Save As retains the committed key");
+    g.blocks(300);
+    fake::fail_rename.clear();
+    EXPECT(saw("loops: Save As failed, retry") && X::looper::copy_failed && source == lp::shared().key &&
+           source == X::looper::gui_held_key, "a failed copy keeps its original binding");
+    hook_save("/projects/song2.xy");
+    g.blocks(300);
+    EXPECT(!X::looper::copy_failed && source != lp::shared().key &&
+           std::string(lp::shared().key) == X::looper::gui_held_key, "retry Save As before reopening the copied set");
     open_project(g, "/projects/fresh.xy");
     load_answer(g);
     settle(g);
@@ -305,14 +341,31 @@ void damaged_files() {
     EXPECT(said == "loop 3 not saved: card full?" && fake::files[set] == good_set, "004e: card full: says so, and keeps the old set");
     EXPECT(X::looper::engine.dirty(), "004e: ...and the loops still count as unsaved");
     fake::card_bytes = 1u << 30;
+    for (const char* tmp : {::looper::save_temporary, ::looper::set_temporary}) {
+        fake::fail_close = tmp;
+        const auto response = minus(g);
+        fake::fail_close.clear();
+        EXPECT(response.find("not saved") != std::string::npos && fake::files.at(set) == good_set &&
+               X::looper::engine.dirty(), "a buffered write failure keeps the previous set");
+    }
+    fake::fail_rename = ::looper::set_temporary;
+    const auto response = minus(g);
+    fake::fail_rename.clear();
+    EXPECT(response.find("not saved") != std::string::npos && fake::files.at(set) == good_set &&
+           X::looper::engine.dirty(), "failed set replacement restores the previous set");
     EXPECT(minus(g) == "saved 3 loops", "004e: with room again, the save works");
+    // Simulate loss of power after moving the old manifest, before publishing its replacement.
+    fake::files[set + ".bak"] = fake::files.at(set);
+    fake::files.erase(set);
     // No memory for the loops on load.
     open_project(g, "/projects/other.xy");
     load_answer(g);
     settle(g);
     fake::base_in_use = 0x03f00000u - (8u << 20) - fake::mine();
     open_project(g, "/projects/song.xy");
-    EXPECT(load_answer(g) == "loaded 0, 3 no memory", "004e: no memory: popup, nothing half loaded");
+    const auto retry_answer = load_answer(g);
+    EXPECT(fake::files.count(set) && !fake::files.count(set + ".bak"), "restore interrupted manifest replacement");
+    EXPECT(retry_answer == "loaded 0, 3 no memory", "004e: no memory: popup, nothing half loaded");
     settle(g);
     fake::base_in_use = 4u << 20;
     EXPECT(fake::mine() == 0, "004e: ...and nothing held");
@@ -338,7 +391,7 @@ void monitoring_off_and_lost_jobs() {
     ++fake::generation;
     for (u32 k = 0; k < 9000; ++k) {   // ~18 s of GUI ticks only
         fake::ms += 2;
-        if (k % 3 == 0) { X::looper::input_tick(); }
+        if (k % 3 == 0) { fake::tick(); }
         fake::run(true);
     }
     EXPECT(!saw("loading loops") && saw("loops load when Aux 5 is on"), "004f: Aux 5 off: no progress from the audio side, a hint after 10 s");
@@ -436,12 +489,51 @@ void stale_requests_and_boot() {
     Gui k;
     hook_load(kWorkspace);
     EXPECT(lp::shared().verified == 1 && load_answer(k) == "loops loaded (1)", "004e: a workspace stock saved: the sidecar's binding matches");
-    // The workspace replaced from a Mac (no sidecar change): the key is still used, unverified.
-    fake::files[kWorkspace] = std::vector<unsigned char>(10, 'x');
+    // An unrelated workspace must not inherit a writable reference to this set.
+    const std::string prior = lp::shared().key;
+    const std::string original_path = kFolder + "sets/" + prior + ".set";
+    const auto original = fake::files.at(original_path);
+    const auto workspace = fake::files.at(kWorkspace);
+    const auto sidecar = fake::files.at("/projects/workspace.fml");
+    const std::string side = "/projects/workspace.fml";
+    fake::in_job = true;
+    fake::fail_close = side + ".tmp";
+    lp::saved<Files>(lp::shared(), kWorkspace.c_str(), true, 1, 2);
+    fake::fail_close.clear();
+    EXPECT(lp::shared().binding_failed && fake::files.at(side) == sidecar, "failed close preserves the old binding");
+    lp::shared().binding_failed = false;
+    auto space = fake::card_bytes;
+    fake::card_bytes = fake::used() + 1;
+    lp::saved<Files>(lp::shared(), kWorkspace.c_str(), true, 1, 2);
+    fake::card_bytes = space;
+    EXPECT(lp::shared().binding_failed && fake::files.at(side) == sidecar, "short write preserves the old binding");
+    fake::in_job = false;
+    fake::files[side + ".bak"] = sidecar;
+    fake::files.erase(side);
+    hook_load(kWorkspace);
+    EXPECT(lp::shared().verified && fake::files.at(side) == sidecar, "recover workspace binding after interrupted replacement");
+    fake::files[kWorkspace][0] ^= 1; // Equal length, different checksum.
     power_cycle();
     Gui m;
     hook_load(kWorkspace);
-    EXPECT(lp::shared().verified == 0 && std::string(lp::shared().key).compare(0, 5, "song-") == 0, "004e: a changed workspace keeps its set's key (unverified)");
+    m.blocks(4000);
+    EXPECT(!lp::shared().verified && !lp::shared().key[0] && saw("loops: check workspace") &&
+           m.slot(0).state() == Slot::kEmpty, "ignore a stale binding and warn");
+    m.play();
+    m.blocks(200);
+    EXPECT(record(m, 0, 0) && minus(m) == "saved 1 loop", "record in the replacement workspace");
+    EXPECT(prior != lp::shared().key && fake::files.at(original_path) == original,
+           "saving the replacement leaves the old set intact");
+    fake::files[kWorkspace] = workspace;
+    auto unbound = sidecar;
+    std::fill(unbound.begin() + 4, unbound.begin() + 12, 0);
+    fake::files["/projects/workspace.fml"] = unbound;
+    power_cycle();
+    hook_load(kWorkspace);
+    EXPECT(lp::shared().detached && !lp::shared().key[0], "never overwrite an unbound Kit 056 set");
+    Gui recovered;
+    open_project(recovered, "/projects/song.xy");
+    EXPECT(load_answer(recovered) == "loops loaded (1)", "the original named project recovers its loops");
     // No sidecar at all (never saved loops): no key, nothing loads, no popup.
     fake::files.erase("/projects/workspace.fml");
     power_cycle();
@@ -483,7 +575,7 @@ void same_project_reopen() {
     static std::string shown;
     struct Show { static void f(const char* t) { shown = t; } };
     hook_load("/projects/other.xy");
-    X::looper::input_tick();
+    fake::tick();
     X::looper::queued_control(X::Context(), X::Control(keys::minus, true, true, false, 0, keys::metronome), X::Actions(nullptr, &Show::f));
     EXPECT(shown == "loading loops, wait", "004e: a save as another project opens is refused (it would save the old loops under the new name)");
     ++fake::generation;
@@ -492,7 +584,7 @@ void same_project_reopen() {
     EXPECT(!fake::files.count(kFolder + "sets/" + std::string(lp::shared().key) + ".set"), "004e: ...and other has no set");
 }
 
-// The keys and names (opxy/looper_project.hpp, engine.hpp).
+// The keys and names (project.hpp, engine.hpp).
 void keys_and_names() {
     char k[lp::key_bytes], k2[lp::key_bytes];
     lp::key_of("/projects/My Song!.xy", k);
@@ -530,6 +622,7 @@ void run_all() {
     keys_and_names();
     save_and_power_cycle();
     project_switches();
+    first_save_as();
     new_project_and_rename();
     damaged_files();
     monitoring_off_and_lost_jobs();
