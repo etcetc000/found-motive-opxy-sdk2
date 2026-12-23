@@ -27,7 +27,7 @@ struct Gui {
         fake::gui_bpm = bpm;
         if (++k_gui % 3 == 0) {
             fake::gui_ticks = static_cast<u32>(ticks());
-            X::looper::input_tick();
+            fake::tick();
         }
         live_input::Parameters packet{};
         packet.performance = in_flight;

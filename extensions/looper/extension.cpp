@@ -1,6 +1,6 @@
 // Looper 004i (test): 004h with a clearer E2 popup (an empty loop: its length; a loop with audio: "next take"), and tests of the loaded-loops and stopped-sequencer cases.
 // Looper 004h (test): 004g plus turns on the Looper screen (unshifted, through the
-// SDK's sdk_fm_engine_turn hook, while the Looper draws): E1 selects loop 1-4
+// SDK panel while the Looper draws): E1 selects loop 1-4
 // (stops at the ends), E2 sets the selected loop's length (1/2 bar, 1, 2, 4, 8, 16:
 // the next take; a recorded loop keeps its own), E3 its direction (right reverse,
 // left forward; Slot::direction turns the frames round, click-free, bar-locked),
@@ -1320,8 +1320,11 @@ void card_gui(u32 now) {
     g[0] = next ? next : 1u;
 }
 }
-// Every GUI controller update ("tick" in extension.json).
-void input_tick() {
+// Only the companion instrument's engine page offers turns.
+void input_tick(const live_input::PanelState& state);
+extern constexpr live_input::Panel input_panel = {"loopview", input_tick, on_engine_turn};
+void input_tick(const live_input::PanelState& state) {
+    looper_io::panel = state;
     const u32 tick_now = looper_io::now_ms();
     sender.tick(tick_now);
     // A Record chord whose release never came lets go, so the encoder 4 press works again.

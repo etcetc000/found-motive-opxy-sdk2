@@ -96,10 +96,10 @@ void run_all() {
         const u32 c0 = m::gui()[0];
         for (u32 k = 0; k < 600 * 30; ++k) {   // GUI ticks only, 20 s
             fake::ms += 1;
-            if (k % 30 == 0) { X::looper::input_tick(); fake::run(true); }
+            if (k % 30 == 0) { fake::tick(); fake::run(true); }
         }
         const u32 c1 = m::gui()[0];
-        for (u32 k = 0; k < 100; ++k) { fake::ms += 20; X::looper::input_tick(); fake::run(true); }
+        for (u32 k = 0; k < 100; ++k) { fake::ms += 20; fake::tick(); fake::run(true); }
         EXPECT(c1 != c0 && m::gui()[0] == c1, "004d card: with Aux 5 off the copy stops moving after 10 s (no link)");
         EXPECT(m::gui()[15] > 0, "004d card: the GUI tick counter runs");
     }

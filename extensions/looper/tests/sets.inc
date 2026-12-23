@@ -391,7 +391,7 @@ void monitoring_off_and_lost_jobs() {
     ++fake::generation;
     for (u32 k = 0; k < 9000; ++k) {   // ~18 s of GUI ticks only
         fake::ms += 2;
-        if (k % 3 == 0) { X::looper::input_tick(); }
+        if (k % 3 == 0) { fake::tick(); }
         fake::run(true);
     }
     EXPECT(!saw("loading loops") && saw("loops load when Aux 5 is on"), "004f: Aux 5 off: no progress from the audio side, a hint after 10 s");
@@ -575,7 +575,7 @@ void same_project_reopen() {
     static std::string shown;
     struct Show { static void f(const char* t) { shown = t; } };
     hook_load("/projects/other.xy");
-    X::looper::input_tick();
+    fake::tick();
     X::looper::queued_control(X::Context(), X::Control(keys::minus, true, true, false, 0, keys::metronome), X::Actions(nullptr, &Show::f));
     EXPECT(shown == "loading loops, wait", "004e: a save as another project opens is refused (it would save the old loops under the new name)");
     ++fake::generation;

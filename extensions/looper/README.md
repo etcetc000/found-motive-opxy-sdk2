@@ -4,6 +4,12 @@ Four stereo loops share the Aux 5 input and follow the project tempo.
 Use the matching Looper Screen machine for the four-ring display.
 This port needs the SDK 2 extension services. Do not apply the Kit 056 SDK patch.
 
+The SDK panel routes encoder turns only on the Looper Screen engine page.
+On the unshifted Aux 5 input page, press encoder 4 to operate the selected loop.
+
+Project recovery currently has host test coverage only. The native project events
+are still pending. Do not use this draft to migrate projects.
+
 ## Project recovery
 
 Back up the projects folder and the complete `samples/user/looper` folder

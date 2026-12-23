@@ -135,10 +135,10 @@ void unnamed_and_new_projects() {
     hook_load("/projects/other.xy");
     ++fake::generation;
     const std::string other = key_now();
-    for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) X::looper::input_tick(); fake::run(true); }
+    for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) fake::tick(); fake::run(true); }
     hook_load("/projects/third.xy");
     ++fake::generation;
-    for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) X::looper::input_tick(); fake::run(true); }
+    for (u32 k = 0; k < 3000; ++k) { fake::ms += 2; if (k % 3 == 0) fake::tick(); fake::run(true); }
     load_answer(g, 40000);
     settle(g);
     EXPECT(name_in(song, 0) != before && !fake::files.count(set_of(other)) && g.slot(0).state() == Slot::kEmpty,

@@ -10,6 +10,7 @@
     "notify"
   ],
   "live_input": {
-    "controls": true
+    "controls": true,
+    "panel": true
   }
 }

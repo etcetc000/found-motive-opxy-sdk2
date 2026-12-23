@@ -89,11 +89,8 @@ void poolFree(void* block) {
 u32 poolInUse() { return fake::base_in_use + fake::mine(); }
 void barrier() {}
 }}
-namespace opxy { namespace looper_io {
-bool aux_button() { return false; }
-Transport audio_transport() { return {}; }
-}}
 namespace opxy { namespace live_input {
+Transport audioTransport() { return {}; }
 void publishMessage() {}
 u32 step_bank(i32 delta) {
     int b = fake::bank + delta;
@@ -117,17 +114,18 @@ void set_banked(u32 bank, u32 row, u32 value) {
 }
  }}
 namespace opxy { namespace looper_io {
-void popup(const char* text) {
+void report(const char* text) {
     const std::string t = text;
     if (t.compare(0, 3, "a: ") == 0 || t.compare(0, 3, "g: ") == 0) fake::debug_popups.push_back(t);   // 003c debug lines
     else { fake::popup = t; fake::popups.push_back(t); }
 }
-u32 now_ms() { return fake::ms; }
-void gui_transport(u32& bpm_x10, bool& playing, u32& ticks96) { bpm_x10 = fake::gui_bpm; playing = fake::gui_playing; ticks96 = fake::gui_ticks; }
-u32 project_generation() { return fake::generation; }
-bool project_loading() { return fake::loading; }
-u32 engine_page_keys() { return fake::engine_keys; }   // 004g
 }}
+namespace fake {
+void tick() {
+    opxy::extensions::looper::input_panel.tick({ms, generation, {gui_bpm, gui_ticks, gui_playing}, 4,
+        engine_keys & 15u, (engine_keys & 16u) != 0, (engine_keys >> 31) != 0, false, opxy::looper_io::report});
+}
+}
 namespace opxy { namespace worker {
 namespace {
 void card_call() { ++fake::file_calls; if (!fake::in_job) ++fake::outside_calls; }
@@ -1335,7 +1333,7 @@ void test_save_gui_flow() {
     long long playing = 0;
     i32 buf[128];
     auto block = [&]() {
-        X::looper::input_tick();
+        fake::tick();
         p.transport = Transport{1200, static_cast<u32>(playing * 1200 * 96 / (600LL * 44100)), true};
         p.command = fake::sender.command_bit;
         X::looper::accept_input(p);
@@ -1379,7 +1377,7 @@ void test_save_gui_flow() {
     // No answer (the audio side never ran): the GUI gives up after 10 minutes.
     fake::popup.clear();
     X::looper::queued_control(X::Context(), X::Control(keys::minus, true, true, false, 0, keys::metronome), actions);
-    for (u32 k = 0; k < 700 && fake::popup.empty(); ++k) { X::looper::input_tick(); fake::ms += 1000; fake::run(true); }
+    for (u32 k = 0; k < 700 && fake::popup.empty(); ++k) { fake::tick(); fake::ms += 1000; fake::run(true); }
     EXPECT(fake::popup == "save: no answer, try again", "a save with no answer times out with a popup");
     // Let the audio side answer the abandoned request, then the GUI is free again.
     for (u32 k = 0; k < 200; ++k) block();
@@ -1433,7 +1431,7 @@ void test_gui_transport() {
         fake::ms = ms0 + static_cast<u32>(frames * 1000 / 44100);
         if (++k_gui % gui_every == 0) {   // a GUI tick every few blocks; stock's tick word moves only then
             fake::gui_ticks = static_cast<u32>(gui_ticks_now());
-            X::looper::input_tick();
+            fake::tick();
         }
         p.side = in_flight;
         in_flight = fake::side_on ? 0x80000000u | fake::side_value : 0;
@@ -1563,6 +1561,20 @@ int main() {
     controls::run();   // 004g: the Looper screen's engine-page loop controls
     turns::run();   // 004h: its turns, 1/2 bar, reverse, and the settings saved with the set
     sideframes::run();   // 001c: frames coded by the SDK itself; Play and presses reach the audio side
+    {
+        auto& panel = opxy::extensions::looper::input_panel;
+        opxy::live_input::PanelState state{fake::ms, fake::generation, {}, 12, 0, false, false, true, nullptr};
+        fake::sender.external = false;
+        panel.tick(state);
+        const auto before = fake::sender.presses;
+        state.held = 8;
+        panel.tick(state);
+        panel.tick(state);
+        EXPECT(fake::sender.held && fake::sender.presses == ((before + 1u) & 7u), "Aux 5 E4 sends one press across two ticks");
+        state.input = false;
+        panel.tick(state);
+        EXPECT(!fake::sender.held, "leaving the input page releases the Aux 5 button");
+    }
     EXPECT(fake::outside_calls == 0 && fake::pool_outside == 0, "every card and pool call ran in a worker job");
     std::printf("card calls: %u, all in worker jobs\n", fake::file_calls);
     std::printf("looper 004i: %d checks, %d failed\n", checks, failures);
