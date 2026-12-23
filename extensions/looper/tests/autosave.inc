@@ -146,7 +146,7 @@ void unnamed_and_new_projects() {
            "004f: switches while Aux 5 was off: the loops still went to song");
 }
 
-void save_as_then_switch() {
+void save_as_then_switch(bool direct) {
     card_with_projects();
     power_cycle();
     Gui g;
@@ -166,16 +166,21 @@ void save_as_then_switch() {
     const std::string song2 = key_now();
     EXPECT(song2 != song && fake::files.count(set_of(song2)) && fake::files.count(kFolder + "sets/.keep") &&
            fake::files[kFolder + "sets/.keep"].size() == 3 * ::looper::name_bytes, "004f: Save As copies the set and keeps both WAV names");
-    // Changed in song2, then other: saved to song2, song untouched.
+    // Return directly as well as through another project. The audio engine
+    // still remembers the source key immediately after a GUI-side copy.
+    const auto original = contents(g.slot(0));
     EXPECT(overdub(g, 0), "004f: loop 1 changed in song2");
-    open_project(g, "/projects/other.xy");
-    load_answer(g);
-    settle(g);
-    EXPECT(fake::files[set_of(song)] == song_set && name_in(song2, 0) != w0 && fake::files.count(kFolder + w0),
-           "004f: the autosave went to song2; song's set and its WAV are untouched (shared, so kept)");
+    if (!direct) {
+        open_project(g, "/projects/other.xy");
+        load_answer(g);
+        settle(g);
+    }
     open_project(g, "/projects/new-song.xy");
     EXPECT(load_answer(g) == "loops loaded (2)", "004f: song still opens whole");
     settle(g);
+    EXPECT(contents(g.slot(0)) == original, "source audio is unchanged after editing its copy");
+    EXPECT(fake::files[set_of(song)] == song_set && name_in(song2, 0) != w0 && fake::files.count(kFolder + w0),
+           "004f: the autosave went to song2; song's set and its WAV are untouched (shared, so kept)");
     // A second Save As of the same set adds no duplicate names.
     hook_save("/projects/song3.xy");
     g.blocks(300);
@@ -276,7 +281,8 @@ void cleanup_keeps_latest() {
 void run_all() {
     switch_saves_the_old_project();
     unnamed_and_new_projects();
-    save_as_then_switch();
+    save_as_then_switch(false);
+    save_as_then_switch(true);
     autosave_fails();
     cleanup_keeps_latest();
 }

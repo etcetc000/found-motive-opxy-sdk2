@@ -208,16 +208,22 @@ void project_switches() {
     EXPECT(fake::popups.empty(), "004e: nothing to clear and nothing to load: no popup");
 }
 
-void first_save_as() {
+void first_save_as(bool reopen) {
     card_with_projects();
     power_cycle();
     Gui g;
     open_project(g, "/projects/empty.xy");
     g.play();
     g.blocks(300);
+    if (reopen) {
+        EXPECT(record(g, 0, 0), "record before naming a copy");
+        open_project(g, "/projects/empty.xy");
+        settle(g);
+        EXPECT(g.slot(0).state() == Slot::kLoop, "same project keeps the unsaved recording");
+    }
     hook_save("/projects/first.xy");
     g.blocks(300);
-    EXPECT(!X::looper::copy_failed && record(g, 0, 0) && minus(g) == "saved 1 loop",
+    EXPECT(!X::looper::copy_failed && (reopen || record(g, 0, 0)) && minus(g) == "saved 1 loop",
            "Save As before first recording permits a loop save");
 }
 
@@ -630,7 +636,8 @@ void run_all() {
     keys_and_names();
     save_and_power_cycle();
     project_switches();
-    first_save_as();
+    first_save_as(false);
+    first_save_as(true);
     new_project_and_rename();
     damaged_files();
     monitoring_off_and_lost_jobs();
