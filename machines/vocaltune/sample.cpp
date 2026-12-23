@@ -1,5 +1,5 @@
 #include "vocal.hpp"
-#include <opxy/sample_engine.hpp>
+#include <opxy/sample_engine/SampleEngine.hpp>
 
 namespace vocaltune {
 struct Voice {
@@ -255,12 +255,8 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
                           block.track_transpose * 100 + block.drum_transpose * 100;
     const opxy::u32 level = live_scale(block.region.level, live_parameter(block.parameters, 7));
     Engine& e = voice.engine;
-    // Kit 025d freeze. The analysis carries one frozen render after the
-    // pitch words (vocal.hpp): rendered on the file worker when the sample
-    // loads, and again in small steps on the GUI frame hook whenever the
-    // pad's settings or live formant and tune mix change. Audio never
-    // renders it: with freeze on, a note plays the render when it matches,
-    // else plays live.
+    // A frozen note uses only a complete render for the current settings.
+    // While the worker writes, the SDK still supplies the pitch track.
     const opxy::u32* head = 0;
     opxy::u32 len = 0;
     if (track) {
@@ -274,7 +270,7 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
     const bool inside = end <= voice.sample.frames && end > begin;
     const opxy::u32 b_idx = output_index(begin, rate);
     opxy::u32 e_idx = inside ? output_index(end, rate) : 0u;
-    if (e_idx > len) e_idx = len;
+
     // A transpose (track, pad pitch, live pitch or a page 7 octave) plays
     // live: the formant-correct shift keeps the timing (README tradeoff).
     const bool can_shift = transpose == 0;
@@ -283,7 +279,7 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
     // made with (from the drum page). A small rounding difference between the
     // GUI and audio copies of those knobs still counts as a match.
     bool covered = head && vh[2] == kFreezeValid && vh[1] == freeze_key(t) && inside && vh[8] <= b_idx &&
-                   e_idx <= vh[3];
+                   end <= track[6] && e_idx <= len && e_idx <= vh[3];
     if (covered) {
         const opxy::i32 df = opxy::i32(vh[6]) - params.formant_cents;
         const opxy::i32 dm = opxy::i32(vh[7]) - opxy::i32(params.mix_q15 >> 8);
@@ -313,32 +309,63 @@ opxy::PadSettings sample_defaults() {
     return pack_tune(t);
 }
 
-// Prepare freezes each assigned sample with its own pad's settings
-// (kit 025: a table keyed by the sample's length and rate).
-extern "C" opxy::u32 sdk_sample_gui_frames __attribute__((weak));
-static opxy::u32 gui_frames() { return &sdk_sample_gui_frames ? sdk_sample_gui_frames : 0u; }
-static opxy::u32 g_toggles, g_ticks, g_paints;
+// Only the file worker owns this state. Never keep a borrowed PCM pointer.
+struct RenderJob {
+    Engine engine;
+    opxy::u32 done;
+};
+static RenderJob render_job;
 
-// live: the drum page's live knobs (formant offset and tune mix count), or
-// null for the saved pad alone at full mix.
-static void post_freeze_request(opxy::PadSettings value, opxy::u32 frames, opxy::u32 rate, const opxy::i32* live) {
-    const Tune t = decode(value);
-    FreezeRequest r;
-    r.valid = 1;
-    r.key = freeze_key(t);
-    r.params = params_from_tune(t, live);
-    r.params.loop = 0;
-    r.frames = frames;
-    r.rate = rate;
-    r.want = t.freeze;
-    post_request(r);
+opxy::u32 stable_words(const opxy::SampleAnalysis& analysis) {
+    return kHeader + analysis.info;
+}
+
+opxy::u32 refresh(const opxy::SampleAnalysis& a, opxy::u32* head,
+                  const opxy::SampleRefresh& request, bool restart) {
+    const opxy::u32 at = stable_words(a);
+    if (!head || !a.words || !a.sample.data || a.word_count < at + kFreezeHeader ||
+        head[0] != kFreezeMagic || !head[5] || head[5] > 2u * (a.word_count - at - kFreezeHeader))
+        return 101;
+    const opxy::u32 key = request.values[0], formant = request.values[1], mix = request.values[2];
+    const opxy::u32 len = head[5];
+    RenderJob& job = render_job;
+    const bool same = head[1] == key && head[6] == formant && head[7] == (mix >> 8);
+    if (same && head[2] == kFreezeValid) return 100;
+    if (restart || !same || head[2] != kFreezeRecording) {
+        head[2] = kFreezeRecording;
+        head[1] = key;
+        head[6] = formant;
+        head[7] = mix >> 8;
+        head[8] = 0;
+        job.done = 0;
+        engine_clear(job.engine);
+        engine_start(job.engine, 0, a.words[6], false);
+    }
+    Params params = params_from_tune(decode(key), nullptr);
+    params.loop = 0;
+    params.formant_cents = opxy::i32(formant);
+    params.mix_q15 = mix;
+    opxy::i16* data = reinterpret_cast<opxy::i16*>(head + kFreezeHeader);
+    opxy::i32 scratch[64];
+    for (unsigned block = 0; block < 16 && job.done < len; ++block) {
+        engine_render(job.engine, a.sample, a.words, a.info, params, 0, 0x7ffffffu, scratch, data, len);
+        job.done += 64u;
+        if (job.engine.finished) {
+            for (opxy::u32 i = job.engine.out_q8 >> 8; i < len; ++i) data[i] = 0;
+            job.done = len;
+        }
+    }
+    if (job.done < len) return mul32(job.done, 100u).lo / len;
+    head[3] = len;
+    head[4] = 0;
+    head[2] = kFreezeValid;
+    return 100;
 }
 
 // A new file or a finished recording starts at the defaults.
 // Replacing a pad keeps the settings it already had.
 opxy::PadSettings sample_assign(const opxy::SampleAssignment& input) {
     const opxy::PadSettings value = input.replacing ? input.previous : sample_defaults();
-    post_freeze_request(value, input.frames, input.rate ? input.rate : 44100u, 0);
     return value;
 }
 
@@ -358,24 +385,24 @@ void drum_control(opxy::PadSettings& value, const opxy::DrumControl& event) {
     if (event.knob == 0 && event.shifted) {
         // Kit 025g: Shift K1 press toggles freeze (Shift presses are proven
         // to arrive on hardware). Its turn stays unbound here.
-        if (event.pressed) { t.freeze = t.freeze ? 0u : 1u; ++g_toggles; }
+        if (event.pressed) { t.freeze = t.freeze ? 0u : 1u; }
     } else if (event.knob == 1 && event.shifted) {
         if (event.pressed) t.feel = (t.feel + 1u) & 3u;
         else if (fine) t.key = unsigned(wrap_count(int(t.key), fine, 12));
     } else if (event.knob == 1) {
-        if (event.pressed) { t.freeze = t.freeze ? 0u : 1u; ++g_toggles; }
+        if (event.pressed) { t.freeze = t.freeze ? 0u : 1u; }
     } else if (event.knob == 2 && event.shifted) {
         if (event.pressed) t.voices = t.voices >= 2 ? 0u : t.voices + 1u;
         else if (fine) t.scale = unsigned(wrap_count(int(t.scale), fine, int(kScales)));
     } else if (event.knob == 3 && event.shifted) {
         if (event.pressed) t.formant = (t.formant + 1u) % kFormants;
     } else if (event.knob == 3) {
-        if (event.pressed) { t.freeze = t.freeze ? 0u : 1u; ++g_toggles; }
+        if (event.pressed) { t.freeze = t.freeze ? 0u : 1u; }
         else if (fine) t.mode = unsigned(wrap_count(int(t.mode), fine, 3));
     }
     value = pack_tune(t);
     // The drum page posts the new settings, with its live knobs, on its
-    // next paint; the GUI frame hook then renders them.
+    // next paint. The file worker renders one step at a time.
 }
 
 static unsigned append(char* dest, unsigned n, const char* text) {
@@ -384,45 +411,29 @@ static unsigned append(char* dest, unsigned n, const char* text) {
     return n;
 }
 
-// Freeze state for the main caption (kit 026): Live, Frz NN% (waiting for
-// analysis shows Frz 0%, rendering on the GUI frame hook counts up), Frozen,
-// Error (no room to freeze, so it plays live, or freeze is on but nothing
-// moved for about 600 paints).
-static void freeze_state(const Tune& t, const FreezeRequest& want, char* state) {
-    const opxy::u32 tag = freeze_tag(want.params);
-    const char* word = "Live";
-    unsigned k = 0;
-    if (t.freeze) {
-        const opxy::u32 frames = gui_frames();
-        const FrozenInfo* f = frames ? find_info(frames) : 0;
-        const opxy::u32 st = f ? f->state : kInfoNone;
-        const bool mine = f && f->key == want.key && f->tag == tag;
-        word = "Frz 0%";
-        // Error: freeze is on but nothing moved for about 10 s of paints
-        // (no sample frames from the SDK, no analysis, or a render that
-        // stopped advancing). Any progress clears it.
-        static opxy::u32 last_mark, still;
-        const opxy::u32 mark = (st << 8) ^ (f ? f->percent : 0xffu) ^ (frames << 12);
-        const bool settled = st == kInfoFull || (st == kInfoFrozen && mine);
-        if (settled || mark != last_mark) still = 0;
-        else if (still < 600u) ++still;
-        last_mark = mark;
-        if (st == kInfoFull) word = "Error";
-        else if (st == kInfoFrozen && mine) word = "Frozen";
-        else if (still >= 600u) word = "Error";
-        else if (st != kInfoNone) {
-            // Rendering, or stale (the next frame starts the new render).
-            opxy::u32 pc = st == kInfoRendering && mine ? f->percent : 0u;
-            if (pc > 99u) pc = 99u;
-            state[k++] = 'F'; state[k++] = 'r'; state[k++] = 'z'; state[k++] = ' ';
-            if (pc >= 10u) state[k++] = char('0' + pc / 10u);
-            state[k++] = char('0' + pc % 10u);
-            state[k++] = '%';
-            state[k] = 0;
-            return;
-        }
-    }
-    while (word[k]) { state[k] = word[k]; ++k; }
+// Request only the settings that change the frozen sound.
+static void freeze_state(const Tune& t, const opxy::i32* live, opxy::DrumPanel& panel, char* state) {
+    static unsigned last, still, selection;
+    static opxy::SampleRefresh previous;
+    if (!t.freeze) { still = 0; append(state, 0, "Live"); return; }
+    const Params params = params_from_tune(t, live);
+    panel.request = opxy::SampleRefresh{{freeze_key(t), opxy::u32(params.formant_cents), params.mix_q15, 0}};
+    bool same = true;
+    for (unsigned i = 0; i < 4; ++i) same = same && panel.previous.values[i] == panel.request.values[i];
+    const unsigned pc = same ? panel.progress : 0;
+    bool changed = selection != panel.selection || pc != last;
+    for (unsigned i = 0; i < 4; ++i) changed = changed || previous.values[i] != panel.request.values[i];
+    selection = panel.selection;
+    previous = panel.request;
+    if (changed) still = 0;
+    else if (still < 600u) ++still;
+    last = pc;
+    if (pc == 100) { append(state, 0, "Frozen"); return; }
+    if (pc > 100 || still >= 600u) { append(state, 0, "Error"); return; }
+    unsigned k = append(state, 0, "Frz ");
+    if (pc >= 10u) state[k++] = char('0' + pc / 10u);
+    state[k++] = char('0' + pc % 10u);
+    state[k++] = '%';
     state[k] = 0;
 }
 
@@ -434,18 +445,8 @@ void drum_panel(opxy::PadSettings value, const opxy::SampleRegion& saved, const 
     static const char* feels[4] = {"Open", "Subtle", "Medium", "Hard"};
     static const char* voices[3] = {"", " +1", " +2"};
     static const char* formants[kFormants] = {"", " F+3", " F+6", " F-6", " F-3"};
-    // Kit 025d: every paint posts this pad's settings with the live formant
-    // and tune mix, so the GUI frame hook keeps its freeze current.
-    const opxy::u32 frames = gui_frames();
-    if (frames) post_freeze_request(value, frames, 0, live);
-    FreezeRequest want;
-    want.key = freeze_key(t);
-    want.params = params_from_tune(t, live);
     char state[8];
-    freeze_state(t, want, state);
-    // Kit 026 main caption: the clean freeze state (Live, Frz NN%, Frozen,
-    // Error), at most 8 characters.
-    ++g_paints;
+    freeze_state(t, live, panel, state);
     append(panel.main, 0, state);
     unsigned n = append(panel.shifted[0], 0, state);
     n = append(panel.shifted[0], n, " ");
@@ -460,12 +461,4 @@ void drum_panel(opxy::PadSettings value, const opxy::SampleRegion& saved, const 
     panel.reverse = live_mode(live_parameter(live, 4), saved.reverse);
     panel.level = live_parameter(live, 7);
 }
-}
-
-// Kit 025d: the SDK calls this once per GUI frame for one ready analysis
-// (sample_cache.cpp); it renders a few blocks of a pending freeze.
-extern "C" opxy::u32 sdk_sample_analysis_gui(opxy::u32, const opxy::SampleView* sample, opxy::u32* words,
-                                             opxy::u32 count) {
-    ++vocaltune::g_ticks;
-    return sample ? vocaltune::gui_freeze_step(*sample, words, count) : 0u;
 }

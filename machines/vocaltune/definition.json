@@ -1,8 +1,7 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "vocaltune",
   "name": "FM VTune",
-  "deviceName": "fm vtune",
   "parameters": [
     {
       "id": "pitch",
@@ -13,7 +12,11 @@
         "minimum": -12,
         "maximum": 12
       },
-      "display": "semitones"
+      "slot": 0,
+      "unit": "semitones",
+      "caption": "valueWithUnit",
+      "precision": 1,
+      "sign": "always"
     },
     {
       "id": "start",
@@ -24,7 +27,10 @@
         "minimum": -1,
         "maximum": 1
       },
-      "display": "bipolar"
+      "slot": 1,
+      "unit": "percent",
+      "caption": "valueWithUnit",
+      "sign": "always"
     },
     {
       "id": "end",
@@ -35,7 +41,10 @@
         "minimum": -1,
         "maximum": 1
       },
-      "display": "bipolar"
+      "slot": 2,
+      "unit": "percent",
+      "caption": "valueWithUnit",
+      "sign": "always"
     },
     {
       "id": "play",
@@ -44,12 +53,23 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "loop",
-          "pad",
-          "play"
+          {
+            "id": "loop",
+            "label": "loop"
+          },
+          {
+            "id": "pad",
+            "label": "pad"
+          },
+          {
+            "id": "play",
+            "label": "play"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 3,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "reverse",
@@ -58,12 +78,23 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "off",
-          "pad",
-          "on"
+          {
+            "id": "off",
+            "label": "off"
+          },
+          {
+            "id": "pad",
+            "label": "pad"
+          },
+          {
+            "id": "on",
+            "label": "on"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 4,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "formant",
@@ -74,7 +105,11 @@
         "minimum": -12,
         "maximum": 12
       },
-      "display": "semitones"
+      "slot": 5,
+      "unit": "semitones",
+      "caption": "valueWithUnit",
+      "precision": 1,
+      "sign": "always"
     },
     {
       "id": "mix",
@@ -85,7 +120,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 6,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "volume",
@@ -96,15 +133,72 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 7,
+      "unit": "none",
+      "caption": "stock00to99"
     }
   ],
   "presets": {},
   "resources": {
     "voiceCapacity": 256,
+    "sampleRefresh": 1,
     "sampleAnalysis": 2097152,
     "chokeSameKey": 1,
     "padSettings": 1,
-    "drumControls": 1
+    "drumControls": 1,
+    "extraShiftPresses": 1
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "pitch",
+        false,
+        []
+      ],
+      [
+        "start",
+        false,
+        []
+      ],
+      [
+        "end",
+        false,
+        []
+      ],
+      [
+        "play",
+        false,
+        [
+          "loop",
+          "pad",
+          "play"
+        ]
+      ],
+      [
+        "reverse",
+        false,
+        [
+          "off",
+          "pad",
+          "on"
+        ]
+      ],
+      [
+        "formant",
+        false,
+        []
+      ],
+      [
+        "mix",
+        false,
+        []
+      ],
+      [
+        "volume",
+        false,
+        []
+      ]
+    ],
+    "shift": []
   }
 }

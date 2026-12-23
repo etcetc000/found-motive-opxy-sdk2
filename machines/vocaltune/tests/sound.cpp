@@ -45,11 +45,11 @@ static bool analyze(const opxy::SampleView& view, opxy::u32* storage, opxy::u32 
     if (vocaltune::pitch_words(view) == 0 || vocaltune::pitch_words(view) > words) return false;
     if (!vocaltune::prepare_begin(job, view, storage, words)) return false;
     opxy::u32 cursor = 0;
-    opxy::PrepareStatus status = opxy::prepare_running;
-    for (int guard = 0; guard < 100000 && status == opxy::prepare_running; ++guard)
+    opxy::PrepareStatus status = opxy::PrepareStatus::prepare_running;
+    for (int guard = 0; guard < 100000 && status == opxy::PrepareStatus::prepare_running; ++guard)
         status = vocaltune::prepare_step(job, 1000, cursor);
     opxy::SampleAnalysis out;
-    return status == opxy::prepare_done && vocaltune::prepared(job, out);
+    return status == opxy::PrepareStatus::prepare_done && vocaltune::prepared(job, out);
 }
 
 static opxy::PadSettings tune_pad(int key, int scale, double amount, double formant_norm) {

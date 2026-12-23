@@ -12,8 +12,8 @@
 // backward and reads each grain backward. Backing voices, when the pad asks
 // for them, reuse this playhead and these marks. Each voice has its own hop
 // and grains. Count 0 leaves the lead loop alone.
-#include <opxy/sample.hpp>
-#include <opxy/sample_analysis.hpp>
+#include <opxy/sampling/SampleView.hpp>
+#include <opxy/sampling/Analysis.hpp>
 #include "tables.hpp"
 
 namespace vocaltune {
@@ -641,7 +641,10 @@ static opxy::u32 to_output_q8(opxy::u32 period_q8, opxy::u32 rate) {
     // period_q8 * 44100 / rate, split so the product stays in 32 bits.
     opxy::u32 q = period_q8 / rate;
     opxy::u32 r = period_q8 % rate;
-    return q * 44100u + mul32(r, 44100u).lo / rate;
+    // Half the product fits even at the loader's 192 kHz ceiling.
+    const opxy::u32 half = mul32(r, 22050u).lo;
+    const opxy::u32 whole = half / rate;
+    return q * 44100u + 2u * whole + (2u * (half - whole * rate) >= rate ? 1u : 0u);
 }
 
 static Grain* alloc_grain(Engine& e) {
@@ -1143,7 +1146,10 @@ const opxy::u32 kFreezeEmpty = 0, kFreezeRecording = 1, kFreezeValid = 2;
 static opxy::u32 output_length(opxy::u32 frames, opxy::u32 rate) {
     if (rate == 0 || rate == 44100u) return frames;
     const opxy::u32 q = frames / rate, r = frames % rate;
-    return q * 44100u + mul32(r, 44100u).lo / rate;
+    // Half the product fits even at the loader's 192 kHz ceiling.
+    const opxy::u32 half = mul32(r, 22050u).lo;
+    const opxy::u32 whole = half / rate;
+    return q * 44100u + 2u * whole + (2u * (half - whole * rate) >= rate ? 1u : 0u);
 }
 
 // Source frame to output index, same split.
@@ -1161,39 +1167,20 @@ static opxy::u32 freeze_length(const opxy::SampleView& sample) {
     return output_length(frames, sample.rate ? sample.rate : 44100u);
 }
 
-}
-extern "C" opxy::u32 sdk_sample_analysis_room_bytes __attribute__((weak));
-extern "C" void sdk_sample_publish_barrier() __attribute__((weak));
-namespace vocaltune {
 // Kit 025: the 2 MiB budget is shared by every prepared sample. A freeze is
 // asked for only when it fits in the room still left with 128 KiB spare,
 // so later samples always get their pitch words (tuning) even when the
 // freeze no longer fits; those keys play live (kit 026 caption: Error).
 const opxy::u32 kPitchReserveWords = 32768u;
-static opxy::u32 analysis_words(const opxy::SampleView& sample) {
+static opxy::u32 analysis_words(const opxy::SampleView& sample, opxy::u32 available = kAnalysisBudgetWords) {
     const opxy::u32 pitch = pitch_words(sample);
-    if (!pitch) return 0;
+    if (!pitch || sample.frames > kMaxFrames) return pitch;
     const opxy::u32 total = pitch + kFreezeHeader + (freeze_length(sample) + 1u) / 2u;
-    opxy::u32 room = kAnalysisBudgetWords;
-    if (&sdk_sample_analysis_room_bytes) {
-        const opxy::u32 r = sdk_sample_analysis_room_bytes / 4u;
-        if (r < room) room = r;
-    }
+    const opxy::u32 room = available < kAnalysisBudgetWords ? available : kAnalysisBudgetWords;
     // A 20 s freeze (about 1.7 MiB) still fits beside the reserve.
     if (total + kPitchReserveWords <= room) return total;
     return pitch;
 }
-
-// What a pad wants frozen. The sample machine fills this in (the last pad
-// edited or assigned), and prepare reads it when the sample is loaded.
-struct FreezeRequest {
-    opxy::u32 valid;
-    opxy::u32 key;
-    Params params;
-    opxy::u32 frames;  // kit 025: the sample this pad was assigned (0 any)
-    opxy::u32 rate;
-    opxy::u32 want;    // kit 025d: the pad has freeze on, so the GUI keeps it rendered
-};
 
 // Kit 021: one isolated voiced hop (a breath or a consonant that read as
 // pitch) and one-hop octave slips are cleaned up after analysis, so no
@@ -1230,107 +1217,8 @@ struct Preparation {
     opxy::u32 hop_done;
     opxy::u32 failed;
     opxy::u32 freeze_len;  // output samples to freeze, 0 when the freeze did not fit
-    opxy::u32 freeze_done;
     opxy::u32 cleaned;
-    FreezeRequest request;
-    Engine engine;
 };
-
-// Pad word key of sample_defaults() with play mode 0 (sample.cpp checks it).
-const opxy::u32 kDefaultFreezeKey = 0xe000u | 135u;
-
-// The last pad edited or assigned (sample.cpp writes it). Prepare freezes
-// with it, or with the default pad when nothing was set yet.
-static FreezeRequest g_freeze_request;
-// Kit 025: each assigned sample keeps its own pad's request, so prepare
-// renders every key with its own settings, not the last pad touched.
-const opxy::u32 kRequests = 16;
-static FreezeRequest g_requests[kRequests];
-static opxy::u32 g_request_next;
-
-// Kit 025c: a request names its sample by loaded frames; rate 0 (from the
-// drum page, which knows only the frames) matches any rate.
-static bool request_for(const FreezeRequest& r, opxy::u32 frames, opxy::u32 rate) {
-    return r.valid && r.frames == frames && (r.rate == rate || r.rate == 0 || rate == 0);
-}
-
-static void post_request(const FreezeRequest& r) {
-    g_freeze_request = r;
-    if (!r.frames) return;
-    for (opxy::u32 i = 0; i < kRequests; ++i)
-        if (request_for(g_requests[i], r.frames, r.rate)) {
-            FreezeRequest k = r;
-            if (!k.rate) k.rate = g_requests[i].rate;
-            g_requests[i] = k;
-            return;
-        }
-    g_requests[g_request_next] = r;
-    g_request_next = (g_request_next + 1u) % kRequests;
-}
-
-// strict: only this sample's own request (the worker refresh), no fallback.
-static FreezeRequest freeze_request(const opxy::SampleView& sample, bool strict = false) {
-    const opxy::u32 rate = sample.rate ? sample.rate : 44100u;
-    for (opxy::u32 i = 0; i < kRequests; ++i)
-        if (request_for(g_requests[i], sample.frames, rate)) return g_requests[i];
-    FreezeRequest r;
-    r.valid = 0;
-    if (strict) return r;
-    if (g_freeze_request.valid) return g_freeze_request;
-    r.valid = 1;
-    r.key = kDefaultFreezeKey;
-    Params d = {0, 0, 32767, 0, 32767, 0, 600, 32767, 0, 0};
-    r.params = d;
-    r.frames = 0;
-    r.rate = 0;
-    r.want = 0;
-    return r;
-}
-
-// Kit 025c freeze status, written only on the file worker (prepare and
-// refresh) and read by the drum page caption on the GUI role. The SDK's own
-// progress overlay reads worker state the same way (sample_cache.cpp).
-const opxy::u32 kInfoNone = 0, kInfoRendering = 1, kInfoFrozen = 2, kInfoFull = 3;
-struct FrozenInfo {
-    volatile opxy::u32 frames, key, state, percent;
-    volatile opxy::u32 tag;  // kit 025d: the live formant and tune mix it was made with
-};
-const opxy::u32 kInfos = 16;
-static FrozenInfo g_info[kInfos];
-static opxy::u32 g_info_next;
-static opxy::u32 g_info_renders;  // completed freeze renders, for the caption diagnostic
-
-static FrozenInfo* find_info(opxy::u32 frames) {
-    for (opxy::u32 i = 0; i < kInfos; ++i)
-        if (g_info[i].state != kInfoNone && g_info[i].frames == frames) return &g_info[i];
-    return 0;
-}
-
-// Kit 025c: stores before this complete before stores after it.
-static void publish_barrier() {
-    if (sdk_sample_publish_barrier) sdk_sample_publish_barrier();
-}
-
-// Kit 025d: the formant and tune mix a render was made with, so the caption
-// shows a stale render (a knob moved) as rendering, not Frozen.
-static opxy::u32 freeze_tag(const Params& p) {
-    return ((opxy::u32(p.formant_cents) & 0xffffu) << 8) | ((p.mix_q15 >> 8) & 0xffu);
-}
-
-static void set_info(opxy::u32 frames, opxy::u32 key, opxy::u32 state, opxy::u32 percent, opxy::u32 tag = 0) {
-    FrozenInfo* f = find_info(frames);
-    if (!f) {
-        f = &g_info[g_info_next];
-        g_info_next = (g_info_next + 1u) % kInfos;
-        f->state = kInfoNone;
-        f->frames = frames;
-    }
-    f->key = key;
-    f->tag = tag;
-    f->percent = percent;
-    publish_barrier();
-    f->state = state;
-}
 
 static bool prepare_begin(Preparation& job, const opxy::SampleView& sample, opxy::u32* storage, opxy::u32 words) {
     job.sample = sample;
@@ -1342,7 +1230,6 @@ static bool prepare_begin(Preparation& job, const opxy::SampleView& sample, opxy
     job.hop_done = 0;
     job.failed = 0;
     job.freeze_len = 0;
-    job.freeze_done = 0;
     job.cleaned = 0;
     opxy::u32 need = pitch_words(sample);
     if (!storage || !need || words < need || job.hop_count == 0) {
@@ -1369,12 +1256,8 @@ static bool prepare_begin(Preparation& job, const opxy::SampleView& sample, opxy
     return true;
 }
 
-static opxy::i16* freeze_samples(opxy::u32* words, opxy::u32 hops) {
-    return reinterpret_cast<opxy::i16*>(words + kHeader + hops + kFreezeHeader);
-}
-
 static opxy::PrepareStatus prepare_step(Preparation& job, opxy::u32 budget, opxy::u32& cursor) {
-    if (job.failed || !job.storage) return opxy::prepare_failed;
+    if (job.failed || !job.storage) return opxy::PrepareStatus::prepare_failed;
     opxy::u32 hops_budget = budget / kHop;
     if (hops_budget < 1) hops_budget = 1;
     opxy::u32 n = 0;
@@ -1386,156 +1269,20 @@ static opxy::PrepareStatus prepare_step(Preparation& job, opxy::u32 budget, opxy
         }
         cursor = job.hop_done * kHop;
         if (cursor > job.sample.frames) cursor = job.sample.frames;
-        if (job.hop_done < job.hop_count || job.freeze_len) {
-            if (job.freeze_len) cursor >>= 1; // the freeze is the second half
-            return opxy::prepare_running;
+        if (job.hop_done < job.hop_count) {
+            return opxy::PrepareStatus::prepare_running;
         }
     }
     if (!job.cleaned) {
         clean_track(job.storage, job.hop_count);
         job.cleaned = 1;
     }
-    if (job.freeze_len && job.freeze_done < job.freeze_len) {
-        opxy::u32* head = job.storage + kHeader + job.hop_count;
-        if (job.freeze_done == 0) {
-            job.request = freeze_request(job.sample);
-            head[1] = job.request.key;
-            head[6] = opxy::u32(job.request.params.formant_cents);
-            head[7] = job.request.params.mix_q15 >> 8;
-            head[8] = 0;
-            head[2] = kFreezeRecording;
-            engine_clear(job.engine);
-            engine_start(job.engine, 0, job.analyzed, false);
-            set_info(job.sample.frames, job.request.key, kInfoRendering, 0, freeze_tag(job.request.params));
-        }
-        // `budget` source frames, rounded to whole 64-sample blocks.
-        opxy::u32 blocks = budget / 64u;
-        if (blocks < 1) blocks = 1;
-        opxy::i16* data = freeze_samples(job.storage, job.hop_count);
-        opxy::i32 scratch[64];
-        Params p = job.request.params;
-        p.loop = 0;
-        while (blocks-- && job.freeze_done < job.freeze_len) {
-            engine_render(job.engine, job.sample, job.storage, job.hop_count, p, 0, 0x7ffffffu, scratch,
-                          data, job.freeze_len);
-            job.freeze_done += 64u;
-            if (job.engine.finished) {
-                for (opxy::u32 i = job.engine.out_q8 >> 8; i < job.freeze_len; ++i) data[i] = 0;
-                job.freeze_done = job.freeze_len;
-            }
-        }
-        if (job.freeze_done >= job.freeze_len) {
-            job.freeze_done = job.freeze_len;
-            head[3] = job.freeze_len;
-            head[4] = 0;
-            head[2] = job.request.valid ? kFreezeValid : kFreezeEmpty;
-            set_info(job.sample.frames, job.request.key, kInfoFrozen, 100, freeze_tag(job.request.params));
-            ++g_info_renders;
-        } else
-            set_info(job.sample.frames, job.request.key, kInfoRendering,
-                     opxy::u32(mul32(job.freeze_done, 100u).lo / job.freeze_len), freeze_tag(job.request.params));
-        cursor = (job.sample.frames >> 1) + opxy::u32(mul32(job.freeze_done, job.sample.frames >> 1).lo / job.freeze_len);
-        if (job.freeze_done < job.freeze_len) return opxy::prepare_running;
-    }
-    if (!job.freeze_len) set_info(job.sample.frames, 0, kInfoFull, 0);
     cursor = job.sample.frames;
-    return opxy::prepare_done;
-}
-
-// Kit 025d: the freeze renders in small steps from the GUI frame hook
-// (sdk_sample_analysis_gui, called once per screen frame on the device, the
-// same hook that draws the SDK's loading overlay). The kit 025c worker
-// refresh never ran: the stock file worker only wakes for a load. Each frame
-// renders kGuiBlocks 64-sample blocks of one sample whose pad wants a freeze
-// with other settings than the ones it holds, so a settings change while
-// frozen re-renders by itself. Audio plays live while head[2] is not valid.
-const opxy::u32 kGuiBlocks = 16u;
-struct GuiJob {
-    opxy::u32* words;
-    opxy::u32 key, formant, mix, done;
-    Params params;
-    Engine engine;
-};
-static GuiJob g_gui;
-static opxy::u32 g_gui_blocks;  // blocks rendered on the GUI, for tests
-
-static bool head_matches(const volatile opxy::u32* head, const FreezeRequest& r) {
-    return head[2] == kFreezeValid && head[1] == r.key && head[6] == opxy::u32(r.params.formant_cents) &&
-           head[7] == (r.params.mix_q15 >> 8);
-}
-
-static opxy::u32 gui_freeze_step(const opxy::SampleView& sample, opxy::u32* words, opxy::u32 count,
-                                 opxy::u32 blocks = kGuiBlocks) {
-    if (!words || !sample.data || count <= kHeader || words[0] != kMagic || words[1] != sample.frames ||
-        words[4] != kHop)
-        return 0;
-    const opxy::u32 hops = words[5], analyzed = words[6], at = kHeader + hops;
-    const FreezeRequest req = freeze_request(sample, true);
-    if (!req.valid || !req.want) return 0;
-    if (count < at + kFreezeHeader || words[at] != kFreezeMagic) {
-        set_info(sample.frames, req.key, kInfoFull, 0, freeze_tag(req.params));
-        return 0;
-    }
-    volatile opxy::u32* vh = words + at;
-    const opxy::u32 len = vh[5];
-    if (!len || count < at + kFreezeHeader + (len + 1u) / 2u) {
-        set_info(sample.frames, req.key, kInfoFull, 0, freeze_tag(req.params));
-        return 0;
-    }
-    GuiJob& j = g_gui;
-    const opxy::u32 formant = opxy::u32(req.params.formant_cents), mix = req.params.mix_q15 >> 8;
-    if (head_matches(vh, req)) {
-        if (j.words == words) j.words = 0;
-        const FrozenInfo* f = find_info(sample.frames);
-        if (!f || f->state != kInfoFrozen || f->key != req.key || f->tag != freeze_tag(req.params)) set_info(sample.frames, req.key, kInfoFrozen, 100, freeze_tag(req.params));
-        return 0;
-    }
-    if (j.words != words || j.key != req.key || j.formant != formant || j.mix != mix || vh[2] != kFreezeRecording) {
-        // Start (or restart for new settings): audio plays live meanwhile.
-        vh[2] = kFreezeRecording;
-        publish_barrier();
-        vh[1] = req.key;
-        vh[6] = formant;
-        vh[7] = mix;
-        vh[8] = 0;
-        j.words = words;
-        j.key = req.key;
-        j.formant = formant;
-        j.mix = mix;
-        j.done = 0;
-        j.params = req.params;
-        j.params.loop = 0;
-        engine_clear(j.engine);
-        engine_start(j.engine, 0, analyzed, false);
-        set_info(sample.frames, req.key, kInfoRendering, 0, freeze_tag(req.params));
-    }
-    opxy::i16* data = reinterpret_cast<opxy::i16*>(words + at + kFreezeHeader);
-    opxy::i32 scratch[64];
-    while (blocks-- && j.done < len) {
-        engine_render(j.engine, sample, words, hops, j.params, 0, 0x7ffffffu, scratch, data, len);
-        j.done += 64u;
-        ++g_gui_blocks;
-        if (j.engine.finished) {
-            for (opxy::u32 i = j.engine.out_q8 >> 8; i < len; ++i) data[i] = 0;
-            j.done = len;
-        }
-    }
-    if (j.done >= len) {
-        vh[3] = len;
-        vh[4] = 0;
-        publish_barrier();
-        vh[2] = kFreezeValid;
-        j.words = 0;
-        set_info(sample.frames, req.key, kInfoFrozen, 100, freeze_tag(req.params));
-        ++g_info_renders;
-    } else
-        set_info(sample.frames, req.key, kInfoRendering, opxy::u32(mul32(j.done, 100u).lo / len), freeze_tag(req.params));
-    return 1;
+    return opxy::PrepareStatus::prepare_done;
 }
 
 static bool prepared(const Preparation& job, opxy::SampleAnalysis& out) {
     if (job.failed || !job.storage || job.hop_done < job.hop_count) return false;
-    if (job.freeze_done < job.freeze_len) return false;
     out.sample = job.sample;
     out.words = job.storage;
     out.word_count = kHeader + job.hop_count + (job.freeze_len ? kFreezeHeader + (job.freeze_len + 1u) / 2u : 0u);
