@@ -140,7 +140,7 @@
   ],
   "presets": {},
   "resources": {
-    "voiceCapacity": 256,
+    "voiceCapacity": 27,
     "sampleRefresh": 1,
     "sampleAnalysis": 2097152,
     "chokeSameKey": 1,
