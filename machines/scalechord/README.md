@@ -36,7 +36,11 @@ Tones use delay 0, so they wait for the next player step and then sound together
 
 ## Knobs
 
-SDK 2 moves Key, Mode and Variation by one choice per detent. Scale stays continuous.
+SDK 2 moves Key, Mode and Variation by one choice per detent. Scale uses the continuous third encoder. This intentionally changes the seven-detent declaration in Kit 056. With seven detents, each click skips three zones of the 21-zone scale calculation. Continuous input restores the documented order. The same raw control word plays the same notes.
+
+The Scale entry no longer has a saved choice list. This fails a strict comparison with the old enum. Do not import by choice index. On a project copy, check the displayed scale and select it again if necessary.
+
+After a native build, run `python tests/check_mapping.py BUILD_DIRECTORY` from this machine folder. The test checks the encoder table that the SDK generated for the firmware.
 
 | Encoder | Control | On the device |
 | --- | --- | --- |
