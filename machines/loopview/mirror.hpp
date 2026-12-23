@@ -33,6 +33,8 @@ const u32 screen_words = 2 + words;
 // 004h: more of a loop's word: bit 6 reversed (or to be, once recorded), bit 7 the loop
 // (or the take) is 1/2 bar (its bars field says 1), bit 13 the next take is 1/2 bar.
 const u32 kReverse = 1u << 6, kHalf = 1u << 7, kNextHalf = 1u << 13;
+// A saved loop that did not fit in memory, and a loop with no undo history.
+const u32 kUnloaded = 1u << 14, kNoUndo = 1u << 15;
 inline u32 slot_word(u32 state, u32 mode, bool will_play, bool waiting, u32 loop_bars, u32 armed_bars, u32 next_bars) {
     return (state & 3u) | (mode & 3u) << 2 | (will_play ? 16u : 0u) | (waiting ? 32u : 0u) |
            (loop_bars & 31u) << 8 | (armed_bars & 31u) << 16 | (next_bars & 31u) << 24;

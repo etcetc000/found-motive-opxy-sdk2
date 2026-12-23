@@ -166,6 +166,7 @@ inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Fr
         const i32 X = cx * unit, Y = cy * unit;
         const u32 word = w[2 + 3 * r], at = w[3 + 3 * r], length = w[4 + 3 * r];
         const Kind kind = kind_of(word);
+        const bool unloaded = kind == kEmpty && (word & m::kUnloaded);
         const u32 loop_bars = (word >> 8) & 31u, armed_bars = (word >> 16) & 31u, next_bars = (word >> 24) & 31u;
         const bool waiting = (word & 32u) != 0;
         // 004h: reversed (the play symbol points back), and 1/2 bar loops and takes.
@@ -222,10 +223,11 @@ inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Fr
         char label[text_capacity], bar_text[text_capacity];
         u32 n = put_number(label, 0, r + 1);
         n = put(label, n, " ");
-        n = put(label, n, kind == kPlay && reverse ? "rev" : label_of(kind));
+        n = put(label, n, unloaded ? "saved" : kind == kPlay && reverse ? "rev" : label_of(kind));
         if (waiting && (kind == kArmed || kind == kRec)) put(label, n, " mem");
         bar_text[0] = 0;
-        if (kind == kEmpty) {
+        if (unloaded) put(bar_text, 0, "no RAM");
+        else if (kind == kEmpty) {
             n = put(bar_text, 0, "next ");
             if (next_half) put(bar_text, n, "1/2");
             else if (next_bars) put_number(bar_text, n, next_bars); else put(bar_text, n, "-");
@@ -237,8 +239,8 @@ inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Fr
         text(frame, 2 * r, centred(cx, label), 179 * unit, unit, label);
         text(frame, 2 * r + 1, centred(cx, bar_text), 196 * unit, unit, bar_text);
         if (r == selected) {
-            copy(sel_state, header_capacity, short_of(kind));
-            copy(sel_bar, header_capacity, kind == kEmpty ? "-" : bar_text);
+            copy(sel_state, header_capacity, unloaded ? "saved" : short_of(kind));
+            copy(sel_bar, header_capacity, kind == kEmpty && !unloaded ? "-" : bar_text);
         }
     }
     // The selected loop's marker under its labels.
