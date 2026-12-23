@@ -47,7 +47,7 @@ void partial_load_autosave() {
     Gui h;
     fake::base_in_use = opxy::worker::kPoolCapacity - opxy::worker::kPoolHeadroom - 600000u;
     open_project(h, "/projects/song.xy");
-    EXPECT(load_answer(h) == "loaded 1, 1 no memory", "one slot is deferred");
+    EXPECT(load_answer(h) == "loaded 1, no memory 2", "one slot is deferred");
     settle(h);
     fake::base_in_use = 4u << 20;
     h.play();

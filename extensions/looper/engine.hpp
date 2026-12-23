@@ -1038,6 +1038,7 @@ public:
     }
 
     // Observers for tests and the README's numbers.
+    bool unloaded(u32 i) const { return (unloaded_mask_ & (1u << i)) != 0; }
     const Slot& slot(u32 i) const { return slot_[i]; }
     u32 held_bytes() const { return held_bytes_; }
     u32 now() const { return now_; }
@@ -1160,6 +1161,7 @@ private:
     Set set_;
     // A recording deferred for lack of RAM is not a user-cleared slot.
     SetEntry unloaded_[slots];
+    u32 unloaded_mask_;   // Audio snapshot after the worker hands back the set.
     volatile u32 last_seq_;        // the newest request handled (the job's)
     bool flip_;
     u32 flip_bit_, flip_slot_;
@@ -1850,6 +1852,9 @@ private:
         set_to(kSetNotice);
     }
     void set_done() {
+        unloaded_mask_ = 0;
+        for (u32 i = 0; i < slots; ++i)
+            if (unloaded_[i].used) unloaded_mask_ |= 1u << i;
         if (set_.op == kOpLoad) hold_rows();   // 004h: until the GUI has the loops' rows
         if (set_.op == kOpLoad && !set_.kept) {
             for (u32 i = 0; i < slots; ++i) { clean_[i] = version_[i]; xclean_[i] = xver_[i]; }
@@ -2186,7 +2191,13 @@ private:
         k = append(t, size, k, ", ");
         if (set_.missing) { k = append_number(t, size, k, set_.missing); append(t, size, k, " missing"); }
         else if (set_.bad) { k = append_number(t, size, k, set_.bad); append(t, size, k, " unreadable"); }
-        else if (set_.no_memory) { k = append_number(t, size, k, set_.no_memory); append(t, size, k, " no memory"); }
+        else if (set_.no_memory) {
+            k = append(t, size, k, "no memory");
+            for (u32 i = 0; i < slots; ++i) if (unloaded_[i].used) {
+                k = append(t, size, k, " ");
+                k = append_number(t, size, k, i + 1);
+            }
+        }
         else { k = append_number(t, size, k, set_.skipped); append(t, size, k, " kept yours"); }
     }
     void set_answer() {

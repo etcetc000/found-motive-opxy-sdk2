@@ -130,6 +130,8 @@ void memory_limited_gestures(u32 budget) {
     h.play();
     h.sound = true;
     h.blocks(400);
+    EXPECT(opxy::looper_mirror::mirror()[2] & opxy::looper_mirror::kNoUndo,
+           "the display knows that the loop has no undo history");
     h.press();
     h.press();
     h.blocks(400);
@@ -197,8 +199,12 @@ void long_set_reload() {
     limited.bpm = 1200;
     fake::base_in_use = opxy::worker::kPoolCapacity - opxy::worker::kPoolHeadroom - (18u << 20);
     open_project(limited, "/projects/song.xy");
-    EXPECT(load_answer(limited) == "loaded 3, 1 no memory", "limited memory loads the first three loops without undo");
+    EXPECT(load_answer(limited) == "loaded 3, no memory 4", "limited memory loads the first three loops without undo");
     settle(limited);
+    limited.blocks(2);
+    namespace m = opxy::looper_mirror;
+    EXPECT((m::mirror()[11] & m::kUnloaded) && !(m::mirror()[2] & m::kUnloaded),
+           "only the deferred slot shows a saved recording");
     EXPECT(minus(limited) == "saved 3, kept 1", "a save after partial load keeps the unloaded recording");
     power_cycle();
     Gui restored;
@@ -544,7 +550,7 @@ void damaged_files() {
     open_project(g, "/projects/song.xy");
     const auto retry_answer = load_answer(g);
     EXPECT(fake::files.count(set) && !fake::files.count(set + ".bak"), "restore interrupted manifest replacement");
-    EXPECT(retry_answer == "loaded 0, 3 no memory", "004e: no memory: popup, nothing half loaded");
+    EXPECT(retry_answer == "loaded 0, no memory 1 2 3", "004e: no memory: popup, nothing half loaded");
     settle(g);
     fake::base_in_use = 4u << 20;
     EXPECT(fake::mine() == 0, "004e: ...and nothing held");
