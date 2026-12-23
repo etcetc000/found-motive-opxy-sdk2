@@ -8,6 +8,13 @@ the machine and extension guides.
 ## Prepare each machine
 
 1. Confirm the maintainer, license, sample rights and permission to publish.
+   Run `python tools/check_notices.py ../open-xy` with a trusted SDK 2 checkout.
+   The browser kit reads each machine's `LICENSE` and `vendor/LICENSE`. Keep
+   those copies in sync with the original notices. Conductor retains its
+   original license and includes the additional credits in `vendor/LICENSE`.
+   Include the recorder's `LICENSE` separately with standalone distributions.
+   Loopview also includes these credits for paired browser kits. The checker
+   checks notice text only. Confirm rights with the contributors.
 2. Match the ID and kind to the SDK 2 source. Use `fmchoir` and `fmconductor`
    to avoid existing entries. Check project numbers separately against the
    saved layout. See the [migration notes](../README.md#use-an-old-project-safely).

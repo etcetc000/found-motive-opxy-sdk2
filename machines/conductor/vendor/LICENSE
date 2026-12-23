@@ -1,0 +1,39 @@
+Found Motive changes to Conductor
+
+MIT License
+
+Copyright (c) 2026 Kieran Walter Sundaram / Found Motive
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+machines/conductor is Found Motive's generative lofi engine. It is a fork of Conductor
+by Max Mockett (mmockett), MIT, https://github.com/mmockett/OP-XY-Conductor. His
+license file is kept unchanged at machines/conductor/LICENSE. The history of what
+Found Motive changed is in machines/conductor/NOTICE.md and the KIT-0NN-NOTICE.md files.
+Conductor also follows open-xy's track control and aux track work by Max Mockett
+(open-xy issue 345, pull requests 198 and 234).
+
+Drum groove statistics in machines/conductor/gmd_tables.h are derived from the Groove
+MIDI Dataset, Google LLC, licensed CC BY 4.0, https://magenta.tensorflow.org/datasets/groove
+(Gillick, Roberts, Engel, Eck and Bamman, "Learning to Groove with Inverse Sequence
+Transformations", ICML 2019). The tables hold only derived per step numbers such as hit
+odds, velocities and timing. No MIDI from the dataset is included. The data was changed
+by summarizing it into statistics. Ideas only from Magenta GrooVAE and Lofi Player.
+
+https://creativecommons.org/licenses/by/4.0/
