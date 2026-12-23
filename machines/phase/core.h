@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/audio.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
 
 namespace phase {
 // One mono voice. Storage starts zeroed. The smoothed words glide toward the

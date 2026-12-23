@@ -1,6 +1,6 @@
 #include "core.h"
 #include "sine.hpp"
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Phase is original. The waveform is a sine of a bent phase: at zero drive the
 // corner sits at half a cycle and the bend is the identity, so the output is

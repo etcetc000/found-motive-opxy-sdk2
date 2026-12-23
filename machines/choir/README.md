@@ -1,6 +1,8 @@
 # Choir
 
-A choir synth for the OP-XY (engine 43, page 90), built with the Open-XY SDK by etcetc000. Eight wooden singers, bass to soprano, each with its own range, voice and habits. Every note goes to the free singer whose range suits it best, so a chord spreads across the choir. Inspired by Teenage Engineering's Choir (eight hand-made beech singers, after the 2007 Absolut Choir installation); this is original DSP, with no TE code or samples, made out of admiration for that instrument.
+SDK 2 uses the ID `fmchoir` because the catalog already contains a different `choir` machine. Kit 056 used engine 130 and page 90. Back up old projects and compare the layout before loading them. Do not assign a Kit 056 Choir preset to the unrelated catalog synth.
+
+A choir synth for the OP-XY, built with the Open-XY SDK by etcetc000. Eight wooden singers, bass to soprano, each with its own range, voice and habits. Every note goes to the free singer whose range suits it best, so a chord spreads across the choir. Inspired by Teenage Engineering's Choir (eight hand-made beech singers, after the 2007 Absolut Choir installation); this is original DSP, with no TE code or samples, made out of admiration for that instrument.
 
 The sound: a glottal pulse (Rosenberg-style flow derivative) with per-period jitter and shimmer, a spectral tilt, breath noise in the open phase, four formant resonators morphing between a, e, i, o and u (published sung-vowel averages for bass, tenor, alto and soprano), a short consonant onset (m, n, l, d or t), and a wooden body resonance with two early reflections. Vibrato fades in after the onset.
 
@@ -42,7 +44,7 @@ Presets: Default, Ensemble, Hum, Chapel, Chant.
 
 The eight singers stand in a row in black and white. One lights up for each held note, more with Fill (the screen gets no pitches, so it lights them from the middle out rather than the exact singer). Lit singers open their mouths in the vowel's shape and sway; their mouths flutter with Vibrato, and a breath line over the choir swells with the number singing. Reduced motion holds still.
 
-CPU (tools/devsim/choir.sh, Blackfin simulator, same hash on host and device, 2216206777): all knobs maxed with 8 keys, worst 120,138 cycles per 64-sample block (average 99,223); one key at full Fill (8 singers) 86,234; default with 8 keys 119,480; one key 14,996. Budget is 580,000. All math is 32-bit integer with no per-sample divides.
+Historical Kit 056 CPU data from the Blackfin simulator (tools/devsim/choir.sh, hash 2216206777). SDK 2 still needs a device profile. In the original tests, all knobs maxed with 8 keys, worst 120,138 cycles per 64-sample block (average 99,223); one key at full Fill (8 singers) 86,234; default with 8 keys 119,480; one key 14,996. Budget is 580,000. All math is 32-bit integer with no per-sample divides.
 
 MIT, copyright 2026 Open-XY contributors. Choir is a product of Teenage Engineering; this machine is an independent homage.
 

@@ -17,8 +17,8 @@ void fill_p(opxy::i32* p, const Params& k) {
     const double v[8] = {k.vib, k.cons, k.vowel, k.space, k.fill, k.vary, k.human, k.level};
     for (int i = 0; i < 8; ++i) p[i] = q(v[i]);
 }
-choir::Voice voices[8];
-choir::Shared shared;
+fmchoir::Voice voices[8];
+fmchoir::Shared shared;
 opxy::u32 owner_step = 1;  // owners are stock voice ids plus one; any spacing
 const unsigned kMax = 1600;
 opxy::i32 out[8][64 * kMax];
@@ -29,21 +29,21 @@ void chord(const double* notes, int count, const Params& k, unsigned blocks, boo
     opxy::i32 p[8]; fill_p(p, k);
     for (int v = 0; v < count; ++v) {
         std::memset(&voices[v], 0, sizeof voices[v]);
-        choir::initialize(voices[v], shared, opxy::u32(v) * owner_step + 1u);
-        choir::start(voices[v], shared, opxy::u32(v) * owner_step + 1u);
+        fmchoir::initialize(voices[v], shared, opxy::u32(v) * owner_step + 1u);
+        fmchoir::start(voices[v], shared, opxy::u32(v) * owner_step + 1u);
     }
     std::memset(mixed, 0, sizeof mixed);
     for (unsigned b = 0; b < blocks; ++b)
         for (int v = 0; v < count; ++v) {
             opxy::u32 pitch[64];
             for (auto& x : pitch) x = increment(notes[v]);
-            choir::render(voices[v], shared, opxy::u32(v) * owner_step + 1u, out[v] + b * 64, p, pitch);
+            fmchoir::render(voices[v], shared, opxy::u32(v) * owner_step + 1u, out[v] + b * 64, p, pitch);
             for (int i = 0; i < 64; ++i) mixed[b * 64 + i] += out[v][b * 64 + i] / 4;
         }
     // Retire the voices so the next chord starts clean.
-    for (int v = 0; v < count; ++v) choir::destroy(voices[v], shared, opxy::u32(v) * owner_step + 1u);
+    for (int v = 0; v < count; ++v) fmchoir::destroy(voices[v], shared, opxy::u32(v) * owner_step + 1u);
 }
-unsigned singing(const choir::Voice& v) { unsigned n = 0; for (auto& g : v.singer) n += g.on == 1; return n; }
+unsigned singing(const fmchoir::Voice& v) { unsigned n = 0; for (auto& g : v.singer) n += g.on == 1; return n; }
 opxy::i32 peak(const opxy::i32* x, unsigned n) { opxy::i32 m = 0; for (unsigned i = 0; i < n; ++i) { opxy::i32 a = x[i] < 0 ? -x[i] : x[i]; if (a > m) m = a; } return m; }
 double rms(const opxy::i32* x, unsigned n) { double a = 0; for (unsigned i = 0; i < n; ++i) a += double(x[i]) * x[i]; return std::sqrt(a / n); }
 // Fundamental by autocorrelation over a window, Hz.
@@ -59,7 +59,7 @@ double pitch_of(const opxy::i32* x, unsigned n) {
 }
 // Level of the harmonic nearest hz, for a note of f0 Hz.
 double band(const opxy::i32* x, unsigned n, double f0, double hz) {
-    const double h = f0 * std::floor(hz / f0 + 0.5), w = 2 * M_PI * h / 44100;
+    const double h = f0 * std::floor(hz / f0 + 0.5), w = 2 * 3.14159265358979323846 * h / 44100;
     double re = 0, im = 0;
     for (unsigned i = 0; i < n; ++i) { re += x[i] * std::cos(w * i); im += x[i] * std::sin(w * i); }
     return std::sqrt(re * re + im * im);
@@ -116,7 +116,7 @@ int main() {
             check("repeat chord differs", d / e > 0.05);
         }
         for (int n = 0; n < 3; ++n) {
-            const choir::Singer& g = voices[n].singer[0];
+            const fmchoir::Singer& g = voices[n].singer[0];
             ++picks;
             if (g.vowel == prev_vowel[n] && g.consonant == prev_cons[n]) ++same_picks;
             prev_vowel[n] = g.vowel; prev_cons[n] = g.consonant;

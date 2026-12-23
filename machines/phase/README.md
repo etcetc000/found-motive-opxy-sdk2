@@ -4,7 +4,9 @@ Mono phase-distortion oscillator. At zero Drive and a centered Bend the corner
 sits at half a cycle, so the output is a sine. Raising Drive slides that corner
 toward Bend. Color mixes a second harmonic. Level is the output gain.
 
-Engine 37, page 87. Up to eight notes, one oscillator each, no shared memory.
+Up to eight notes, one oscillator each, no shared memory.
+SDK 2 uses the ID `phase`. Kit 056 declared engine 241 and page 87.
+Compare the build layout before opening a copy of an older project.
 
 ## Knobs
 

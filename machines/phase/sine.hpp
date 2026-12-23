@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 namespace phase {
 static const opxy::i32 kSine[256] = {
     0, 52701887, 105372028, 157978697, 210490206, 262874923, 315101294, 367137860,
