@@ -111,6 +111,106 @@ bool settle(Gui& g) { return g.until([&] { return X::looper::gui_load == X::loop
 std::vector<u32> contents(const Slot& s) { std::vector<u32> v(s.length()); for (u32 k = 0; k < s.length(); ++k) v[k] = s.sample(k); return v; }
 u32 wav_count() { u32 n = 0; for (auto& f : fake::files) n += f.first.size() > 4 && f.first.compare(f.first.size() - 4, 4, ".wav") == 0; return n; }
 
+void memory_limited_gestures(u32 budget) {
+    card_with_projects();
+    power_cycle();
+    fake::base_in_use = 4u << 20;
+    Gui g;
+    open_project(g, "/projects/song.xy");
+    g.play();
+    g.blocks(300);
+    EXPECT(record(g, 0, 0) && minus(g) == "saved 1 loop", "prepare a loop for low-memory gestures");
+    const auto before = contents(g.slot(0));
+    power_cycle();
+    Gui h;
+    fake::base_in_use = opxy::worker::kPoolCapacity - opxy::worker::kPoolHeadroom - budget;
+    open_project(h, "/projects/song.xy");
+    EXPECT(load_answer(h) == "loops loaded (1)" && !h.slot(0).mem_undo, "reload without undo");
+    settle(h);
+    h.play();
+    h.sound = true;
+    h.blocks(400);
+    h.press();
+    h.press();
+    h.blocks(400);
+    EXPECT(h.slot(0).mode() == Slot::kStop && contents(h.slot(0)) == before,
+           "double press to mute cannot overdub a slot without undo");
+    h.press();
+    h.blocks(400);
+    fake::sender.button(true);
+    h.blocks(1500);
+    fake::sender.button(false);
+    h.blocks(400);
+    EXPECT(h.slot(0).mode() == Slot::kPlay && contents(h.slot(0)) == before,
+           "holding for undo cannot overdub a slot without undo");
+    h.press();
+    X::looper::engine.reset();
+    h.blocks(400);
+    EXPECT(h.slot(0).mode() == Slot::kPlay && contents(h.slot(0)) == before,
+           "a discontinuity cancels a pending overdub without committing input");
+    h.press();
+    EXPECT((contents(h.slot(0)) != before) == (budget == 900000),
+           "only a reversible layer can capture audio during gesture detection");
+    h.blocks(500);
+    EXPECT(h.slot(0).mode() == Slot::kDub && contents(h.slot(0)) != before,
+           "a confirmed single press still overdubs without undo");
+}
+
+void long_set_reload() {
+    card_with_projects();
+    power_cycle();
+    Gui g;
+    g.bpm = 1200;
+    fake::base_in_use = 10u << 20;
+    open_project(g, "/projects/song.xy");
+    g.blocks(300);
+    g.play();
+    g.sound = true;
+    for (u32 i = 0; i < 4; ++i) { select(g, i, 5); g.press(); }
+    g.blocks(48000);
+    g.sound = false;
+    std::vector<u32> audio[4];
+    for (u32 i = 0; i < 4; ++i) {
+        EXPECT(g.slot(i).loop_bars() == 16 && g.slot(i).state() == Slot::kLoop, "record 16 bars in each slot");
+        audio[i] = contents(g.slot(i));
+    }
+    const u32 held = fake::mine();
+    fake::base_in_use = opxy::worker::kPoolCapacity - opxy::worker::kPoolHeadroom - held;
+    EXPECT(minus(g).find("no memory") != std::string::npos && fake::mine() == held &&
+           X::looper::engine.dirty(), "a failed snapshot keeps all four takes available for retry");
+    fake::base_in_use = 10u << 20;
+    EXPECT(minus(g) == "saved 4 loops", "retry after freeing snapshot memory");
+    power_cycle();
+    Gui h;
+    h.bpm = 1200;
+    fake::base_in_use = 10u << 20;
+    open_project(h, "/projects/song.xy");
+    EXPECT(load_answer(h) == "loops loaded (4)", "reserve playback memory before allocating undo on reload");
+    settle(h);
+    for (u32 i = 0; i < 4; ++i)
+        EXPECT(h.slot(i).state() == Slot::kLoop && contents(h.slot(i)) == audio[i],
+               "restore each long loop frame for frame");
+    EXPECT(fake::mine() <= ::looper::arena_cap, "long set stays within the Looper budget");
+
+    power_cycle();
+    Gui limited;
+    limited.bpm = 1200;
+    fake::base_in_use = opxy::worker::kPoolCapacity - opxy::worker::kPoolHeadroom - (18u << 20);
+    open_project(limited, "/projects/song.xy");
+    EXPECT(load_answer(limited) == "loaded 3, 1 no memory", "limited memory loads the first three loops without undo");
+    settle(limited);
+    EXPECT(minus(limited) == "saved 3, kept 1", "a save after partial load keeps the unloaded recording");
+    power_cycle();
+    Gui restored;
+    restored.bpm = 1200;
+    fake::base_in_use = 10u << 20;
+    open_project(restored, "/projects/song.xy");
+    EXPECT(load_answer(restored) == "loops loaded (4)", "all four loops are still in the set");
+    settle(restored);
+    EXPECT(restored.slot(3).state() == Slot::kLoop && contents(restored.slot(3)) == audio[3],
+           "partial load and save retain the last loop frame for frame");
+}
+
 void save_and_power_cycle() {
     card_with_projects();
     power_cycle();
@@ -699,6 +799,9 @@ void keys_and_names() {
 
 void run_all() {
     keys_and_names();
+    memory_limited_gestures(600000);
+    memory_limited_gestures(900000);
+    long_set_reload();
     save_and_power_cycle();
     project_switches();
     first_save_as(false);

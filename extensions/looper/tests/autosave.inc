@@ -32,6 +32,38 @@ size_t log_at(const std::string& line) {
     return ~size_t(0);
 }
 
+void partial_load_autosave() {
+    card_with_projects();
+    power_cycle();
+    Gui g;
+    open_project(g, "/projects/song.xy");
+    const std::string song = key_now();
+    g.play();
+    g.blocks(300);
+    EXPECT(record(g, 0, 0) && record(g, 1, 0) && minus(g) == "saved 2 loops", "prepare two loops for a partial load");
+    const std::string original = name_in(song, 1);
+    const auto audio = contents(g.slot(1));
+    power_cycle();
+    Gui h;
+    fake::base_in_use = opxy::worker::kPoolCapacity - opxy::worker::kPoolHeadroom - 600000u;
+    open_project(h, "/projects/song.xy");
+    EXPECT(load_answer(h) == "loaded 1, 1 no memory", "one slot is deferred");
+    settle(h);
+    fake::base_in_use = 4u << 20;
+    h.play();
+    EXPECT(record(h, 2, 0), "add a third loop after freeing memory");
+    open_project(h, "/projects/other.xy");
+    load_answer(h);
+    settle(h);
+    EXPECT(read(song).count == 3 && name_in(song, 1) == original && saw("saved 2, kept 1"),
+           "autosave keeps the deferred WAV with the original set");
+    EXPECT(record(h, 3, 0) && minus(h) == "saved 1 loop" && read(key_now()).count == 1,
+           "a deferred entry never follows the next project");
+    open_project(h, "/projects/song.xy");
+    EXPECT(load_answer(h) == "loops loaded (3)" && contents(h.slot(1)) == audio,
+           "the deferred loop returns after autosave and project changes");
+}
+
 void switch_saves_the_old_project() {
     card_with_projects();
     power_cycle();
@@ -279,6 +311,7 @@ void cleanup_keeps_latest() {
 }
 
 void run_all() {
+    partial_load_autosave();
     switch_saves_the_old_project();
     unnamed_and_new_projects();
     save_as_then_switch(false);

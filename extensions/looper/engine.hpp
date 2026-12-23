@@ -475,7 +475,10 @@ public:
         }
     }
     void tentative_check(const Clock& c, bool holding) {
-        if (tent_active_ && !holding && c.now - tent_press_ >= double_window) commit();
+        if (!holding && c.now - tent_press_ > double_window) {
+            if (tent_active_) commit();
+            dub_tentative_req_ = false;
+        }
     }
 
     // ---- Button ----
@@ -526,7 +529,12 @@ public:
     void reset() {
         if (state_ == kRecording) { state_ = kArmed; rec_ = 0; }
         else if (post_active_) { post_active_ = false; seam_fade(); }
-        if (tent_active_) commit();
+        // A reset also ends gesture detection. Discard unconfirmed input.
+        if (tent_active_ || dub_tentative_req_) {
+            if (tent_active_) cancel_tentative();
+            dub_tentative_req_ = false;
+            if (mode_ == kDub) mode_ = kPlay;
+        }
         play_gain_ = dub_gain_ = 0;
         sess_active_ = false;
         jump_left_ = 0;
@@ -619,20 +627,24 @@ private:
         rev_done_ = 0;
     }
 
-    // Memory layout: loop [0, L), undo copy [L, 2L), tentative layer [2L, 2L + T).
+    // The loop comes first, followed by optional undo and tentative storage.
     u32 tent_cap() const { return length_ < tentative_frames ? length_ : tentative_frames; }
     bool undo_room() const { return mem_undo && length_ && 2 * length_ + tent_cap() <= mem_frames_total(); }
     u32 mem_frames_total() const { return mem_bytes / 4; }
     u32* backup() { return mem + length_; }
     const u32* backup() const { return mem + length_; }
-    u32* tent() { return mem + 2 * length_; }
-    const u32* tent() const { return mem + 2 * length_; }
+    u32 tent_offset() const { return undo_room() ? 2 * length_ : length_; }
+    bool tentative_room() const { return tent_offset() + tent_cap() <= mem_frames_total(); }
+    u32* tent() { return mem + tent_offset(); }
+    const u32* tent() const { return mem + tent_offset(); }
     u32 offset(u32 i, u32 start) const { return i >= start ? i - start : i + length_ - start; }
 
     u32 play_target() const {
         return state_ == kLoop && !clear_pending_ && !flip_wait_ && (mode_ == kPlay || mode_ == kDub) ? unity : 0;
     }
     u32 dub_target() const {
+        // Without scratch space, wait for a single press before writing to the only copy.
+        if (dub_tentative_req_ && !tentative_room()) return 0;
         // A commit runs ahead of the playhead and never meets the live layer, so the
         // overdub carries on through it (002 let it dip for a few blocks there).
         return state_ == kLoop && !clear_pending_ && !post_active_ && !swapping_ && !reversing_ && !flip_wait_ && mode_ == kDub ? unity : 0;
@@ -811,7 +823,7 @@ private:
     }
 
     void begin_layer() {
-        if (dub_tentative_req_ && undo_room()) {
+        if (dub_tentative_req_ && tentative_room()) {
             // Kept apart until the press proves to be a single one.
             tent_active_ = true;
             tent_start_ = pos_;
@@ -858,7 +870,7 @@ private:
     void commit() {
         if (!tent_active_) return;
         tent_active_ = false;
-        undo_valid_ = true;
+        undo_valid_ = undo_room();
         undone_ = false;
         sess_start_ = tent_start_;
         sess_written_ = tent_n_;
@@ -875,7 +887,7 @@ private:
             if (k >= tent_n_) k -= tent_n_;
             u32 p = tent_start_ + k;
             if (p >= length_) p -= length_;
-            backup()[p] = mem[p];
+            if (undo_valid_) backup()[p] = mem[p];
             mem[p] = tent()[k];
         }
         if (commit_k_ >= tent_n_) { committing_ = false; tent_n_ = 0; }
@@ -986,6 +998,8 @@ public:
         valid_from_ = now_;                 // the ring's history ends here
         since_downbeat_ = 0x40000000u;      // and no press can reach back past it
         hold_armed_ = press_open_ = false;
+        cmd_held_ = 0;
+        cmd_pressed_ = cmd_deferred_ = false;
     }
 
     void process(i32* stereo) {
@@ -1144,6 +1158,8 @@ private:
         char text[32];
     };
     Set set_;
+    // A recording deferred for lack of RAM is not a user-cleared slot.
+    SetEntry unloaded_[slots];
     volatile u32 last_seq_;        // the newest request handled (the job's)
     bool flip_;
     u32 flip_bit_, flip_slot_;
@@ -1399,6 +1415,11 @@ private:
             if (full + reserve <= budget()) {
                 p = static_cast<u32*>(M::allocate(full));
                 if (p) { got = frames; bytes = full; undo = true; }
+            }
+            const u32 scratch = (frames + tent) * 4;
+            if (!p && scratch + reserve <= budget()) {
+                p = static_cast<u32*>(M::allocate(scratch));
+                if (p) { got = frames; bytes = scratch; }
             }
             for (u32 f = frames; !p && f && f >= least; f = f / 2 + 1) {
                 if (f * 4 <= budget()) {
@@ -1782,6 +1803,7 @@ private:
         // Every loop faded out and its memory given back before the new ones take it.
         for (u32 i = 0; i < slots; ++i) if (slot_[i].clear_pending() || slot_[i].drop) return;
         for (u32 i = 0; i < retire_slots; ++i) if (deferred_[i] || retired_[i]) return;
+        for (u32 i = 0; i < slots; ++i) unloaded_[i].used = 0;
         set_.entry = set_.step = 0;
         set_to(kSetLoad);
     }
@@ -1936,6 +1958,14 @@ private:
         bool wrote = false, full = false;
         if (set_.failed) append(text, sizeof text, 0, set_.fail_text);   // the set on the card stays as it was
         else {
+            // Keep the original WAV reference across manual saves and autosaves.
+            // Each slot contributes either its current recording or its deferred entry.
+            const u32 active_count = set_.file.count;
+            u32 recorded = 0;
+            for (u32 i = 0; i < set_.file.count; ++i) recorded |= 1u << set_.file.e[i].slot;
+            for (u32 i = 0; i < slots; ++i)
+                if (unloaded_[i].used && !(recorded & (1u << i)))
+                    set_.file.e[set_.file.count++] = unloaded_[i];
             seal(set_.file);
             char path[96];
             set_path(path, sizeof path, set_.key);
@@ -1951,8 +1981,16 @@ private:
             // 004f: only now, with the new set in place, the versions it replaced go.
             autosave_.removed = 0;
             if (ok && had_prior) cleanup(autosave_.prior, set_.file);
+            if (ok) for (u32 i = 0; i < slots; ++i)
+                if (recorded & (1u << i)) unloaded_[i].used = 0;
             const u32 count = set_.file.count;
             if (!ok) append(text, sizeof text, 0, f ? "loops not saved: card full?" : "loops not saved: can't write");
+            else if (count > active_count) {
+                u32 k = append(text, sizeof text, 0, "saved ");
+                k = append_number(text, sizeof text, k, active_count);
+                k = append(text, sizeof text, k, ", kept ");
+                append_number(text, sizeof text, k, count - active_count);
+            }
             else if (!count) append(text, sizeof text, 0, "saved: no loops");
             else {
                 u32 k = append(text, sizeof text, 0, "saved ");
@@ -2017,7 +2055,7 @@ private:
                 if (now.e[j].slot == e.slot && !same_name(now.e[j].name, e.name)) replaced = true;
                 if (same_name(now.e[j].name, e.name)) named = true;
             }
-            if (replaced && !named) gone[count++] = e.name;
+            if (replaced && !named && e.slot < slots && !unloaded_[e.slot].used) gone[count++] = e.name;
         }
         if (!count) return;
         if (!read_keep<M>([&](const char* record, u32, u32) {
@@ -2094,9 +2132,22 @@ private:
             u32* p = nullptr;
             bool undo = false;
             u32 bytes = 0;
-            if (full <= budget()) { p = static_cast<u32*>(M::allocate(full)); if (p) { undo = true; bytes = full; } }
+            // Give every remaining recording priority over this slot's undo buffer.
+            u32 reserve = 0;
+            for (u32 i = set_.entry + 1; i < set_.file.count; ++i)
+                reserve += set_.file.e[i].frames * 4u;
+            if (full + reserve <= budget()) { p = static_cast<u32*>(M::allocate(full)); if (p) { undo = true; bytes = full; } }
+            const u32 scratch = (frames + tent) * 4;
+            if (!p && scratch + reserve <= budget()) {
+                p = static_cast<u32*>(M::allocate(scratch));
+                if (p) bytes = scratch;
+            }
             if (!p && frames * 4 <= budget()) { p = static_cast<u32*>(M::allocate(frames * 4)); if (p) bytes = frames * 4; }
-            if (!p) { load_fail(set_.no_memory); return; }
+            if (!p) {
+                unloaded_[e.slot] = e;
+                load_fail(set_.no_memory);
+                return;
+            }
             held_bytes_ = held_bytes_ + bytes;
             set_.p = p; set_.bytes = bytes; set_.undo = undo; set_.frames = frames; set_.read = 0;
             set_.step = 1;
