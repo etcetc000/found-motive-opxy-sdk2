@@ -28,6 +28,11 @@ A save also needs temporary space for a stereo copy of one loop. If the
 recorder reports insufficient memory, keep the project open. Free sample
 memory, retry the save and check the result before switching projects.
 
+An overdub normally starts on the press. When only playback memory fits,
+the recorder waits for release and the end of the 400 ms double-press
+window before it writes audio. This keeps a mute or undo gesture from
+changing the recording. In this case the input before confirmation is lost.
+
 ## Project recovery
 
 Back up the projects folder and the complete `samples/user/looper` folder

@@ -475,7 +475,10 @@ public:
         }
     }
     void tentative_check(const Clock& c, bool holding) {
-        if (tent_active_ && !holding && c.now - tent_press_ >= double_window) commit();
+        if (!holding && c.now - tent_press_ > double_window) {
+            if (tent_active_) commit();
+            dub_tentative_req_ = false;
+        }
     }
 
     // ---- Button ----
@@ -619,20 +622,24 @@ private:
         rev_done_ = 0;
     }
 
-    // Memory layout: loop [0, L), undo copy [L, 2L), tentative layer [2L, 2L + T).
+    // The loop comes first, followed by optional undo and tentative storage.
     u32 tent_cap() const { return length_ < tentative_frames ? length_ : tentative_frames; }
     bool undo_room() const { return mem_undo && length_ && 2 * length_ + tent_cap() <= mem_frames_total(); }
     u32 mem_frames_total() const { return mem_bytes / 4; }
     u32* backup() { return mem + length_; }
     const u32* backup() const { return mem + length_; }
-    u32* tent() { return mem + 2 * length_; }
-    const u32* tent() const { return mem + 2 * length_; }
+    u32 tent_offset() const { return undo_room() ? 2 * length_ : length_; }
+    bool tentative_room() const { return tent_offset() + tent_cap() <= mem_frames_total(); }
+    u32* tent() { return mem + tent_offset(); }
+    const u32* tent() const { return mem + tent_offset(); }
     u32 offset(u32 i, u32 start) const { return i >= start ? i - start : i + length_ - start; }
 
     u32 play_target() const {
         return state_ == kLoop && !clear_pending_ && !flip_wait_ && (mode_ == kPlay || mode_ == kDub) ? unity : 0;
     }
     u32 dub_target() const {
+        // Without scratch space, wait for a single press before writing to the only copy.
+        if (dub_tentative_req_ && !tentative_room()) return 0;
         // A commit runs ahead of the playhead and never meets the live layer, so the
         // overdub carries on through it (002 let it dip for a few blocks there).
         return state_ == kLoop && !clear_pending_ && !post_active_ && !swapping_ && !reversing_ && !flip_wait_ && mode_ == kDub ? unity : 0;
@@ -811,7 +818,7 @@ private:
     }
 
     void begin_layer() {
-        if (dub_tentative_req_ && undo_room()) {
+        if (dub_tentative_req_ && tentative_room()) {
             // Kept apart until the press proves to be a single one.
             tent_active_ = true;
             tent_start_ = pos_;
@@ -858,7 +865,7 @@ private:
     void commit() {
         if (!tent_active_) return;
         tent_active_ = false;
-        undo_valid_ = true;
+        undo_valid_ = undo_room();
         undone_ = false;
         sess_start_ = tent_start_;
         sess_written_ = tent_n_;
@@ -875,7 +882,7 @@ private:
             if (k >= tent_n_) k -= tent_n_;
             u32 p = tent_start_ + k;
             if (p >= length_) p -= length_;
-            backup()[p] = mem[p];
+            if (undo_valid_) backup()[p] = mem[p];
             mem[p] = tent()[k];
         }
         if (commit_k_ >= tent_n_) { committing_ = false; tent_n_ = 0; }
@@ -1401,6 +1408,11 @@ private:
             if (full + reserve <= budget()) {
                 p = static_cast<u32*>(M::allocate(full));
                 if (p) { got = frames; bytes = full; undo = true; }
+            }
+            const u32 scratch = (frames + tent) * 4;
+            if (!p && scratch + reserve <= budget()) {
+                p = static_cast<u32*>(M::allocate(scratch));
+                if (p) { got = frames; bytes = scratch; }
             }
             for (u32 f = frames; !p && f && f >= least; f = f / 2 + 1) {
                 if (f * 4 <= budget()) {
@@ -2118,6 +2130,11 @@ private:
             for (u32 i = set_.entry + 1; i < set_.file.count; ++i)
                 reserve += set_.file.e[i].frames * 4u;
             if (full + reserve <= budget()) { p = static_cast<u32*>(M::allocate(full)); if (p) { undo = true; bytes = full; } }
+            const u32 scratch = (frames + tent) * 4;
+            if (!p && scratch + reserve <= budget()) {
+                p = static_cast<u32*>(M::allocate(scratch));
+                if (p) bytes = scratch;
+            }
             if (!p && frames * 4 <= budget()) { p = static_cast<u32*>(M::allocate(frames * 4)); if (p) bytes = frames * 4; }
             if (!p) {
                 unloaded_[e.slot] = e;

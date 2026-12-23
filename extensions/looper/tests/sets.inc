@@ -111,6 +111,46 @@ bool settle(Gui& g) { return g.until([&] { return X::looper::gui_load == X::loop
 std::vector<u32> contents(const Slot& s) { std::vector<u32> v(s.length()); for (u32 k = 0; k < s.length(); ++k) v[k] = s.sample(k); return v; }
 u32 wav_count() { u32 n = 0; for (auto& f : fake::files) n += f.first.size() > 4 && f.first.compare(f.first.size() - 4, 4, ".wav") == 0; return n; }
 
+void memory_limited_gestures(u32 budget) {
+    card_with_projects();
+    power_cycle();
+    fake::base_in_use = 4u << 20;
+    Gui g;
+    open_project(g, "/projects/song.xy");
+    g.play();
+    g.blocks(300);
+    EXPECT(record(g, 0, 0) && minus(g) == "saved 1 loop", "prepare a loop for low-memory gestures");
+    const auto before = contents(g.slot(0));
+    power_cycle();
+    Gui h;
+    fake::base_in_use = opxy::worker::kPoolCapacity - opxy::worker::kPoolHeadroom - budget;
+    open_project(h, "/projects/song.xy");
+    EXPECT(load_answer(h) == "loops loaded (1)" && !h.slot(0).mem_undo, "reload without undo");
+    settle(h);
+    h.play();
+    h.sound = true;
+    h.blocks(400);
+    h.press();
+    h.press();
+    h.blocks(400);
+    EXPECT(h.slot(0).mode() == Slot::kStop && contents(h.slot(0)) == before,
+           "double press to mute cannot overdub a slot without undo");
+    h.press();
+    h.blocks(400);
+    fake::sender.button(true);
+    h.blocks(1500);
+    fake::sender.button(false);
+    h.blocks(400);
+    EXPECT(h.slot(0).mode() == Slot::kPlay && contents(h.slot(0)) == before,
+           "holding for undo cannot overdub a slot without undo");
+    h.press();
+    EXPECT((contents(h.slot(0)) != before) == (budget == 900000),
+           "only a reversible layer can capture audio during gesture detection");
+    h.blocks(500);
+    EXPECT(h.slot(0).mode() == Slot::kDub && contents(h.slot(0)) != before,
+           "a confirmed single press still overdubs without undo");
+}
+
 void long_set_reload() {
     card_with_projects();
     power_cycle();
@@ -754,6 +794,8 @@ void keys_and_names() {
 
 void run_all() {
     keys_and_names();
+    memory_limited_gestures(600000);
+    memory_limited_gestures(900000);
     long_set_reload();
     save_and_power_cycle();
     project_switches();
