@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sdk": "1.8",
+  "sdk": "^2.0",
   "kind": "player",
   "description": "Snaps each note up to a key and scale, or plays the diatonic chord of that scale degree."
 }

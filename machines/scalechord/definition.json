@@ -1,8 +1,7 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "scalechord",
   "name": "FM Chord",
-  "deviceName": "fm chord",
   "parameters": [
     {
       "id": "key",
@@ -10,9 +9,60 @@
       "default": 0,
       "mapping": {
         "kind": "enum",
-        "labels": ["C", "C sharp", "D", "D sharp", "E", "F", "F sharp", "G", "G sharp", "A", "A sharp", "B"]
+        "labels": [
+          {
+            "id": "c",
+            "label": "C"
+          },
+          {
+            "id": "cSharp",
+            "label": "C sharp"
+          },
+          {
+            "id": "d",
+            "label": "D"
+          },
+          {
+            "id": "dSharp",
+            "label": "D sharp"
+          },
+          {
+            "id": "e",
+            "label": "E"
+          },
+          {
+            "id": "f",
+            "label": "F"
+          },
+          {
+            "id": "fSharp",
+            "label": "F sharp"
+          },
+          {
+            "id": "g",
+            "label": "G"
+          },
+          {
+            "id": "gSharp",
+            "label": "G sharp"
+          },
+          {
+            "id": "a",
+            "label": "A"
+          },
+          {
+            "id": "aSharp",
+            "label": "A sharp"
+          },
+          {
+            "id": "b",
+            "label": "B"
+          }
+        ]
       },
-      "display": "enum"
+      "slot": 0,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "mode",
@@ -20,27 +70,37 @@
       "default": 0,
       "mapping": {
         "kind": "enum",
-        "labels": ["scale", "chord", "off"]
+        "labels": [
+          {
+            "id": "scale",
+            "label": "scale"
+          },
+          {
+            "id": "chord",
+            "label": "chord"
+          },
+          {
+            "id": "off",
+            "label": "off"
+          }
+        ]
       },
-      "display": "enum"
+      "slot": 1,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "scale",
       "label": "Scale",
       "default": 0,
       "mapping": {
-        "kind": "enum",
-        "labels": [
-          "major",
-          "minor",
-          "dorian",
-          "mixolydian",
-          "harmonic minor",
-          "pentatonic maj",
-          "pentatonic min"
-        ]
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
       },
-      "display": "enum"
+      "slot": 2,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "variation",
@@ -48,11 +108,92 @@
       "default": 0,
       "mapping": {
         "kind": "enum",
-        "labels": ["triad", "drop", "7th", "sus2", "sus4", "low 3rd", "add9"]
+        "labels": [
+          {
+            "id": "triad",
+            "label": "triad"
+          },
+          {
+            "id": "drop",
+            "label": "drop"
+          },
+          {
+            "id": "seventh",
+            "label": "7th"
+          },
+          {
+            "id": "sus2",
+            "label": "sus2"
+          },
+          {
+            "id": "sus4",
+            "label": "sus4"
+          },
+          {
+            "id": "low3Rd",
+            "label": "low 3rd"
+          },
+          {
+            "id": "add9",
+            "label": "add9"
+          }
+        ]
       },
-      "display": "enum"
+      "slot": 3,
+      "unit": "none",
+      "caption": "enumLabel"
     }
   ],
   "presets": {},
-  "resources": {}
+  "resources": {},
+  "savedOrder": {
+    "parameters": [
+      [
+        "key",
+        false,
+        [
+          "c",
+          "cSharp",
+          "d",
+          "dSharp",
+          "e",
+          "f",
+          "fSharp",
+          "g",
+          "gSharp",
+          "a",
+          "aSharp",
+          "b"
+        ]
+      ],
+      [
+        "mode",
+        false,
+        [
+          "scale",
+          "chord",
+          "off"
+        ]
+      ],
+      [
+        "scale",
+        false,
+        []
+      ],
+      [
+        "variation",
+        false,
+        [
+          "triad",
+          "drop",
+          "seventh",
+          "sus2",
+          "sus4",
+          "low3Rd",
+          "add9"
+        ]
+      ]
+    ],
+    "shift": []
+  }
 }
