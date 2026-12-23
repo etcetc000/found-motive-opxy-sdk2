@@ -242,6 +242,7 @@ void occupied_destination(bool backup, bool unnamed = false) {
     g.blocks(300);
     settle(g);
     if (unnamed) EXPECT(!lp::shared().key[0] && record(g, 1, 0), "unsaved loop in unnamed project");
+    const auto audio = unnamed ? contents(g.slot(1)) : std::vector<u32>{};
     const std::string source = lp::shared().key;
     if (backup) {
         fake::files[target + ".bak"] = saved;
@@ -255,6 +256,14 @@ void occupied_destination(bool backup, bool unnamed = false) {
     hook_save("/projects/unused.xy");
     g.blocks(300);
     EXPECT(!X::looper::copy_failed && source != lp::shared().key, "a new destination clears the conflict");
+    if (unnamed) {
+        EXPECT(minus(g) == "saved 1 loop", "save the recording after retry");
+        power_cycle();
+        Gui h;
+        open_project(h, "/projects/unused.xy");
+        EXPECT(load_answer(h) == "loops loaded (1)" && h.slot(1).state() == Slot::kLoop &&
+               contents(h.slot(1)) == audio, "the retry restores the original recording frame for frame");
+    }
 }
 
 void transient_missing_set() {
