@@ -21,7 +21,11 @@ struct Files : X::looper::Pool {
 u32 saves_made = 0;
 void hook_load(const std::string& path) {
     fake::in_job = true;
-    lp::loaded<Files>(lp::shared(), path.c_str());
+    u32 bytes = 0, crc = 0;
+    const bool m = Files::measure(path.c_str(), bytes, crc);
+    const bool workspace = lp::workspace(path.c_str());
+    X::looper::hooks.projectFile({path.c_str(), false, m, bytes, crc, fake::generation + (workspace ? 0u : 1u)});
+    if (workspace) X::looper::activate(X::activeProjectToken());
     fake::in_job = false;
 }
 // Stock writes the project, then the hook runs.
@@ -31,14 +35,17 @@ void hook_save(const std::string& path) {
     fake::files[path] = std::vector<unsigned char>(body.begin(), body.end());
     u32 bytes = 0, crc = 0;
     const bool m = Files::measure(path.c_str(), bytes, crc);
-    lp::saved<Files>(lp::shared(), path.c_str(), m, bytes, crc);
+    X::looper::hooks.projectFile({path.c_str(), true, m, bytes, crc, fake::generation});
     fake::in_job = false;
 }
 // Stock opening a project: its file is loaded (the hook), then the swap moves the generation.
 void open_project(Gui& g, const std::string& path) {
+    const std::string prior = lp::shared().key;
     hook_load(path);
     g.blocks(30);
+    EXPECT(prior == lp::shared().key, "deserialization alone cannot switch the active loop set");
     ++fake::generation;
+    fake::tick();
 }
 void new_project(Gui& g) { (void)g; ++fake::generation; }
 const std::string kWorkspace = "/projects/workspace.xy";
@@ -54,7 +61,8 @@ void power_cycle() {
     X::looper::prepared = X::looper::polled = X::looper::polling = false;
     X::looper::gui_load = X::looper::kLoadIdle;
     X::looper::load_prepared = X::looper::load_polled = X::looper::load_polling = false;
-    X::looper::project_started = X::looper::expect_swap = X::looper::want_load = false;
+    X::looper::project_started = X::looper::want_load = false;
+    X::looper::staged_token = 0;
     X::looper::no_manifest = X::looper::copy_pending = X::looper::copy_failed = X::looper::copy_done = false;
     X::looper::gui_seq = 0;
     X::looper::gui_held_key[0] = 0;
@@ -65,7 +73,7 @@ void power_cycle() {
 }
 void select(Gui& g, u32 slot, u32 bars_index) { g.p.choices[0] = slot; g.p.choices[1] = bars_index; fake::rows[0] = slot; g.blocks(3); }
 bool record(Gui& g, u32 slot, u32 bars_index) {
-    select(g, slot, bars_index + 1);   // 004h: the length row starts at 1/2 bar
+    select(g, slot, bars_index + 1);
     g.press();
     g.sound = true;
     const bool ok = g.until([&] { return g.slot(slot).state() == Slot::kLoop; }, 20000);
@@ -200,17 +208,49 @@ void project_switches() {
     EXPECT(fake::popups.empty(), "004e: nothing to clear and nothing to load: no popup");
 }
 
-void first_save_as() {
+void first_save_as(bool reopen) {
     card_with_projects();
     power_cycle();
     Gui g;
     open_project(g, "/projects/empty.xy");
     g.play();
     g.blocks(300);
+    if (reopen) {
+        EXPECT(record(g, 0, 0), "record before naming a copy");
+        open_project(g, "/projects/empty.xy");
+        settle(g);
+        EXPECT(g.slot(0).state() == Slot::kLoop, "same project keeps the unsaved recording");
+    }
     hook_save("/projects/first.xy");
     g.blocks(300);
-    EXPECT(!X::looper::copy_failed && record(g, 0, 0) && minus(g) == "saved 1 loop",
+    EXPECT(!X::looper::copy_failed && (reopen || record(g, 0, 0)) && minus(g) == "saved 1 loop",
            "Save As before first recording permits a loop save");
+}
+
+void transient_missing_set() {
+    card_with_projects();
+    power_cycle();
+    Gui g;
+    open_project(g, "/projects/source.xy");
+    g.play();
+    g.blocks(300);
+    EXPECT(record(g, 0, 0) && minus(g) == "saved 1 loop", "save a source before a temporary read error");
+    const std::string source = kFolder + "sets/" + lp::shared().key + ".set";
+    const auto saved = fake::files.at(source);
+    power_cycle();
+    Gui fresh;
+    fake::fail_read_open = source;
+    open_project(fresh, "/projects/source.xy");
+    fresh.blocks(1000);
+    fake::fail_read_open.clear();
+    EXPECT(X::looper::no_manifest, "failed read opens on both processors simulate a missing set");
+    fake::files[source + ".bak"] = saved;
+    fake::files.erase(source);
+    hook_save("/projects/after.xy");
+    fresh.blocks(300);
+    const std::string target = kFolder + "sets/" + lp::shared().key + ".set";
+    EXPECT(target != source && fake::files[source] == saved && fake::files[target] == saved &&
+           !X::looper::no_manifest, "Save As rechecks the recovered card and copies the restored backup");
 }
 
 void new_project_and_rename() {
@@ -611,7 +651,7 @@ void keys_and_names() {
         lp::Shared before = lp::shared();
         fake::in_job = true;
         lp::saved<Files>(lp::shared(), "/projects/song.xy.tmp", true, 1, 2);
-        lp::loaded<Files>(lp::shared(), "/projects/notes.txt");
+        lp::loaded<Files>(lp::shared(), "/projects/notes.txt", false, 0, 0);
         fake::in_job = false;
         EXPECT(std::memcmp(&before, &lp::shared(), sizeof before) == 0, "004e: a path that isn't a .xy project changes nothing");
     }
@@ -622,7 +662,9 @@ void run_all() {
     keys_and_names();
     save_and_power_cycle();
     project_switches();
-    first_save_as();
+    first_save_as(false);
+    first_save_as(true);
+    transient_missing_set();
     new_project_and_rename();
     damaged_files();
     monitoring_off_and_lost_jobs();

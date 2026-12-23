@@ -1743,7 +1743,7 @@ private:
                 changed = changed || (slot_[i].state() == Slot::kLoop && (version_[i] != clean_[i] || xver_[i] != xclean_[i]));
             }
             if (!autosave_.done) {
-                const bool again = set_.key[0] && (same_key(set_.key, held_key_) || same_key(set_.key, autosave_.away));
+                const bool again = set_.key[0] && reopening();
                 // 004f: loops changed since the last save go to the project being left first.
                 if (changed && !again && autosave_.away[0]) {
                     append(autosave_.load_key, key_bytes, 0, set_.key);
@@ -1762,7 +1762,7 @@ private:
                 if (set_.saved_ok) for (u32 i = 0; i < slots; ++i) { clean_[i] = set_.mark[i]; xclean_[i] = set_.xmark[i]; }
             }
             set_.clearing = true;
-            if (any && !autosave_.done && set_.key[0] && (same_key(set_.key, held_key_) || same_key(set_.key, autosave_.away))) {
+            if (any && !autosave_.done && set_.key[0] && reopening()) {
                 set_.kept = true;
                 set_.file.count = 0;
                 set_.unreadable = false;
@@ -1810,6 +1810,10 @@ private:
         ++set_.entry;
         set_.step = 0;
         set_to(kSetLoad);
+    }
+    bool reopening() const {
+        // Save As can change the owner without running an audio command.
+        return same_key(set_.key, autosave_.away[0] ? autosave_.away : held_key_);
     }
     static bool same_key(const char* a, const char* b) {
         u32 i = 0;
@@ -2047,7 +2051,7 @@ private:
         for (u32 k = 0; k < sizeof a; ++k) reinterpret_cast<unsigned char*>(&a)[k] = 0;
         a.magic = loaded_magic;
         a.seq = set_.seq;
-        a.stage = !stage && set_.no_manifest && !set_.kept ? 2u : stage;
+        a.stage = !stage && set_.no_manifest ? 2u : stage;
         append(a.note, sizeof a.note, 0, note);
         append(a.text, sizeof a.text, 0, text);
         if (stage == 0) {   // 004h: the loops' rows, for the GUI (every recorded loop, loaded or kept)

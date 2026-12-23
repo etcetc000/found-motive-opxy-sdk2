@@ -124,9 +124,7 @@ template <class F> bool bind(const char* side, const Sidecar& r) {
     return false;
 }
 
-// The two hooks' work, shared by the firmware (project_companion.cpp) and the host
-// tests. F: open(path, mode) -> handle or null, read(to, bytes, h), write(from,
-// bytes, h), close(h), remove(path), measure(path, bytes&, crc&) -> bool.
+// The SDK computes the project fingerprint on the stock file path.
 template <class F> void saved(Shared& s, const char* path, bool measured, u32 bytes, u32 crc) {
     if (!ends_xy(path)) return;   // only a project file names a project
     if (workspace(path)) {
@@ -165,7 +163,7 @@ template <class F> void saved(Shared& s, const char* path, bool measured, u32 by
     if (!same(s.loaded_path, path)) s.workspace_bytes = 0;
     s.named_saves = s.named_saves + 1;
 }
-template <class F> void loaded(Shared& s, const char* path) {
+template <class F> void loaded(Shared& s, const char* path, bool measured, u32 bytes, u32 crc) {
     if (!ends_xy(path)) return;
     s.verified = 0;
     s.detached = false;
@@ -179,7 +177,7 @@ template <class F> void loaded(Shared& s, const char* path) {
         copy(s.workspace_path, path, path_bytes);
         char side[path_bytes];
         Sidecar r;
-        u32 n = 0, bytes = 0, crc = 0;
+        u32 n = 0;
         if (sidecar_path(path, side, sizeof side)) {
             if (!::looper::recover_metadata<F>(side)) s.detached = true;
             else if (auto h = F::file_open(side, "rb")) {
@@ -187,7 +185,7 @@ template <class F> void loaded(Shared& s, const char* path) {
                 if (!F::file_close(h) || !n) { s.detached = true; n = 0; }
             } else if (F::file_exists(side)) s.detached = true;
         }
-        if (F::measure(path, bytes, crc) && bytes) {
+        if (measured && bytes) {
             s.workspace_bytes = bytes;
             s.workspace_crc = crc;
         }

@@ -7,8 +7,9 @@ This port needs the SDK 2 extension services. Do not apply the Kit 056 SDK patch
 The SDK panel routes encoder turns only on the Looper Screen engine page.
 On the unshifted Aux 5 input page, press encoder 4 to operate the selected loop.
 
-Project recovery currently has host test coverage only. The native project events
-are still pending. Do not use this draft to migrate projects.
+The SDK project callback stages the set until the project buffer becomes active.
+The host tests exercise this path. Project switching and recovery still need
+device tests. Do not use this draft to migrate projects.
 
 ## Project recovery
 
