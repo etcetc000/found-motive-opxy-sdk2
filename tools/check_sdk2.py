@@ -7,21 +7,40 @@ import subprocess
 import sys
 
 
+def sdk_major(version):
+    number = r"(?:0|[1-9][0-9]*)"
+    lower = rf"2\.{number}(?:\.{number})?"
+    if isinstance(version, str):
+        if re.fullmatch(rf"(?:\^{lower}|>={lower} <3)", version):
+            return 2
+        if re.fullmatch(r"1\.[0-9]+", version):
+            return 1
+    raise ValueError(f"Unknown SDK version {version!r}")
+
+
 def main(args):
     root = Path(__file__).resolve().parents[1]
     if not args or args[0] in ("--help", "-h"):
         print("Usage: python tools/check_sdk2.py --list | SDK_PATH [SDK test options]")
         return 0 if args else 2
     selected = []
-    for path in sorted((root / "machines").glob("*/machine.json")):
-        version = json.loads(path.read_text(encoding="utf-8"))["sdk"]
-        if re.match(r"\^?2\.", version):
+    manifests = sorted((root / "machines").glob("*/machine.json"))
+    if not manifests:
+        raise SystemExit("No machine manifests found.")
+    for path in manifests:
+        try:
+            version = sdk_major(json.loads(path.read_text(encoding="utf-8"))["sdk"])
+        except (KeyError, ValueError, TypeError) as error:
+            raise SystemExit(f"Check {path}. {error}") from error
+        if version == 2:
             selected.append(path.parent)
             print("SDK 2", path.parent.name, flush=True)
-        elif re.match(r"\^?1\.", version):
+        elif args != ["--legacy-only"]:
             print("Skip SDK 1", path.parent.name, flush=True)
-        else:
-            raise SystemExit(f"Check the SDK version in {path}")
+    if args == ["--legacy-only"]:
+        if selected:
+            raise SystemExit("Use tools/check_sdk2.py for a branch with SDK 2 machines.")
+        return 0
     if args == ["--list"]:
         return 0
     if not selected:
