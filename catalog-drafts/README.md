@@ -1,34 +1,30 @@
-# Catalog drafts
+# Catalog preparation for SDK 2
 
-These are starting points for open-xy catalog pull requests, in the format of
-`catalog/machines.json` and `catalog/extensions.json` upstream (see open-xy
-`docs/catalog.md`, "Submit a machine", and an example such as pull request 448). They are
-not submitted anywhere.
+The two JSON files are private Kit 056 planning notes. Their example repository,
+release tag and combined format are historical. Do not submit them as pins.
+The archived patches apply only to SDK 1. Use the SDK 2 services listed in
+the machine and extension guides.
 
-Each real entry needs, before it is ready:
+## Prepare each machine
 
-1. **A repository and release tag.** The drafts assume this repository will live at
-   `https://github.com/KieranWS/found-motive-opxy`. That address is a placeholder until
-   the repository exists. The `commit` field (the full SHA of the tagged commit) is left
-   out on purpose. Add it from the tag once the repository is pushed.
-2. **A hardware CPU record.** Every draft or published instrument or effect entry needs
-   the `cpu` member from `sdk.py profile report` on a real OP-XY, with both
-   `block_percent` and `peak_percent`. None exist yet, so every entry here is
-   `reserved`, which is allowed while hardware evidence is pending.
-3. **Free IDs.** Two IDs are already taken in the catalog:
-   `choir` (kristapskristaps) and `conductor` (mmockett). The drafts propose `fmchoir`
-   and `fmconductor`. **Changing an ID changes how saved projects find the machine, and
-   it is a change from the Kit 056 build, so it has not been made in the source.** The
-   source folders and `definition.json` still say `choir` and `conductor`. Decide before
-   submitting.
-4. **Keywords.** One to five words from open-xy's keyword list. The ones here are
-   suggestions only.
+1. Confirm the maintainer, license, sample rights and permission to publish.
+2. Match the ID and kind to the SDK 2 source. Use `fmchoir` and `fmconductor`
+   to avoid existing entries. Check project numbers separately against the
+   saved layout. See the [migration notes](../README.md#use-an-old-project-safely).
+3. Check the submission rules on the target Open-XY branch. For the current
+   SDK 2 catalog, use one object in `catalog/machines/<id>.json`. Leave the
+   initial order unchanged. A reservation holds an ID and does not pin a build.
+4. For a draft or published entry, use the authorized source repository, release
+   tag, full tagged commit and relative folder. Select one to five supported
+   keywords. Include the required device CPU record for each audio machine.
+   Measure the track stage where applicable. Note players do not need an
+   audio-render CPU record.
+5. Test the pinned source, presets, project recall and sound with the SDK
+   dependencies on the target branch. Keep SDK changes in separate pull requests.
 
-The Looper (an extension) goes in `catalog/extensions.json`. It also needs hardware
-timing evidence because it runs on the audio path, and it depends on the SDK changes in
-`sdk-patches/0001-looper-live-input`, which are not in open-xy.
+## Submit the recorder separately
 
-The machines that also need SDK changes (see `sdk-patches/0002-sdk-support-for-machines`
-and `0003-play-held`) have to wait for those changes. open-xy's rule is that changes
-the SDK needs are a separate pull request, and a machine that needs unreleased SDK
-changes targets `staging`.
+Use `catalog/extensions/looper.json` in a pull request that changes only that file.
+Include hardware timing evidence in the pull request. The extension does not
+use a machine CPU field. Submit the Loopview display as a separate machine.
+Test both together with the Aux 5 input, project saves and workspace recovery.

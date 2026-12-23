@@ -40,7 +40,7 @@ And one extension in `extensions/`:
 
 | Folder | What it is |
 | --- | --- |
-| `looper` | Four stereo loops on the Aux 5 input, locked to the project's bars. One button record, overdub, undo and redo, clear. Loops save with each project. Needs the SDK changes in `sdk-patches/0001-looper-live-input` and the `loopview` screen machine |
+| `looper` | Four stereo loops on the Aux 5 input, locked to the project's bars. One button record, overdub, undo and redo, clear. Loops save with each project. Use the matching `loopview` screen and the SDK 2 live input, companion, worker and project file services |
 
 ## Test the SDK 2 ports
 
@@ -63,6 +63,18 @@ For example, on a branch that contains the Piano port, run this from Open-XY.
 ~~~sh
 python sdk.py test --machine ../found-motive-opxy/machines/piano
 ~~~
+
+The Looper is a separate extension. On a branch with the recorder and its SDK
+dependencies, run the following command from Open-XY.
+
+~~~sh
+python sdk.py test --extension ../found-motive-opxy/extensions/looper
+~~~
+
+For an integrated build, select both the Looper extension and the Loopview
+machine. Test project switching, saving and recovery on disposable copies
+before moving recordings. Keep the complete `samples/user/looper` folder,
+including hidden files, and the project files together.
 
 ## Use an old project safely
 
