@@ -4,8 +4,8 @@
 // L3 an 8-bar loop muted, L4 empty (next take 2 bars). Shared by tests/sound.cpp and
 // the render tool (../tools/dump_frames.cpp).
 #pragma once
-#include <opxy/looper_mirror.hpp>
-#include <opxy/types.hpp>
+#include "../mirror.hpp"
+#include <opxy/core/Types.hpp>
 
 namespace scenarios {
 namespace m = opxy::looper_mirror;

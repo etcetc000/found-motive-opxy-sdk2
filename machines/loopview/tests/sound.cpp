@@ -7,7 +7,7 @@
 #include "../engine.cpp"
 #include "../display.cpp"
 #include "scenarios.h"
-#include <opxy/audio_transport.hpp>
+#include <opxy/testing/HostTelemetryBank.hpp>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -24,12 +24,16 @@ void check(bool ok, const char* what) {
 loopview::DisplayState state;
 loopview::Frame frame, previous;
 opxy::draw::AudioInput input;
+void draw_screen() {
+    const opxy::SynthScreenInput screen{input, false, opxy::ScreenAudio::read<1>(input), {}, {}};
+    loopview::display(state, screen, frame);
+}
 void feed(const opxy::u32* w, opxy::i32 elapsed) {
     std::memset(&input, 0, sizeof input);
     input.elapsed = elapsed;
-    input.audio_count = 1;
+    input.audio_count = m::snapshot_words;
     for (unsigned i = 0; i < m::words; ++i) input.audio_words[i] = w[i];
-    loopview::display(state, input, frame);
+    draw_screen();
 }
 // A scenario's words, shown after a bar change and then `beat` beats into the bar (150 BPM).
 void show(opxy::u32* w, double beat) {
@@ -108,6 +112,14 @@ int main() {
     loopview::track_process(track, shared, 0, sum, parameters, 0, context);
     check(words[14] == 2, "004d: the stage count moves every block");
 
+    loopview::display_reset(state);
+    for (unsigned n = 0; n < m::snapshot_words; ++n) {
+        input.audio_count = n;
+        input.audio_words[0] = 99;
+        draw_screen();
+        check(!state.seen && !state.arrivals, "ignore incomplete audio snapshots");
+    }
+
     // 1 armed (mockup frame 1, t = 0.55 bars, on the beat): L1 armed for 2 bars.
     scenarios::mockup(w, 0.55, 10);
     show(w, 0.2);
@@ -126,7 +138,7 @@ int main() {
     check(shown(node(1, L::band)) && shown(node(1, L::band + 1)) && !shown(node(1, L::mask)) && shown(node(1, L::triangle)) && at(node(1, L::triangle), 181, 106),
           "play: band and triangle");
     check(count(1, L::tick, L::ticks) == 4 && head_at(1, 166, 39) && node(1, L::head).shade == 0 &&
-          node(1, L::head).paint == opxy::draw::fill_and_stroke && shown(node(1, L::halo)), "play: ticks and playhead");
+          node(1, L::head).paint == opxy::draw::Paint::fill_and_stroke && shown(node(1, L::halo)), "play: ticks and playhead");
     check(text_is(2, "2 play") && text_is(3, "2/4"), "play: labels");
     check(count(2, L::muted_dash, L::muted_dashes) == 8 && shown(node(2, L::cross)) && !shown(node(2, L::band)) &&
           node(2, L::head).shade == 1 && head_at(2, 249, 40) && count(2, L::tick, L::ticks) == 8, "muted: dashed, X, hollow playhead");
@@ -216,7 +228,7 @@ int main() {
         std::memset(&frame, 0, sizeof frame);
         std::memset(&input, 0, sizeof input);
         input.elapsed = 17;
-        loopview::display(state, input, frame);
+        draw_screen();
         check(text_is(L::source_text, "no link") && text_is(L::link_text, "") &&
               text_is(L::diag_text, "") && !std::strcmp(frame.header[0], "-") && !std::strcmp(frame.header[3], "-") &&
               !shown(frame.nodes[L::marker]) && text_is(0, "1 empty") && text_is(1, "next -") && count(0, L::empty_dash, L::empty_dashes) == 24,
@@ -230,8 +242,8 @@ int main() {
         check(text_is(L::source_text, "") && state.source == 1, "live: indicator off");
         input.audio_count = 0;
         input.elapsed = 1024;
-        loopview::display(state, input, frame);
-        loopview::display(state, input, frame);
+        draw_screen();
+        draw_screen();
         check(text_is(L::source_text, "no link") && !std::strcmp(frame.header[0], "-") && text_is(0, "1 play"), "stale: indicator on, last state kept");
     }
     // 004d: the diagnostic lines and the card route.
@@ -244,18 +256,18 @@ int main() {
         opxy::u32 z[m::snapshot_words] = {};
         z[14] = 321; z[15] = m::kStageMark;
         std::memset(&input, 0, sizeof input);
-        input.audio_count = 1; input.elapsed = 17;
+        input.audio_count = m::snapshot_words; input.elapsed = 17;
         for (unsigned i = 0; i < m::snapshot_words; ++i) input.audio_words[i] = z[i];
-        loopview::display(state, input, frame);
+        draw_screen();
         z[14] = 322;
         for (unsigned i = 0; i < m::snapshot_words; ++i) input.audio_words[i] = z[i];
-        loopview::display(state, input, frame);
+        draw_screen();
         check(state.arrivals == 2 && state.words[14] == 322 && state.words[0] == 0 && text_is(L::link_text, "") &&
               text_is(L::diag_text, "") && text_is(L::source_text, "no link"), "004d: stage runs, no looper: data and stage move, looper 0 (004g: hidden)");
         // A snapshot without the stage's mark: stage shows "?".
         z[15] = 0;
         for (unsigned i = 0; i < m::snapshot_words; ++i) input.audio_words[i] = z[i];
-        loopview::display(state, input, frame);
+        draw_screen();
         check(state.arrivals == 3 && state.words[15] != m::kStageMark && text_is(L::link_text, ""), "004d: unmarked snapshot (004g: hidden)");
         // Nothing from the audio side, the card route moving: rings drawn from gui().
         loopview::display_reset(state);
@@ -266,17 +278,17 @@ int main() {
         scenarios::mockup(c, 3.6, 90);
         for (unsigned i = 0; i < m::words; ++i) g[i] = c[i];
         g[14] = 5;
-        loopview::display(state, input, frame);
+        draw_screen();
         g[0] = g[0] + 1;
-        loopview::display(state, input, frame);
+        draw_screen();
         check(state.source == 2 && text_is(L::source_text, "") && !std::strcmp(frame.header[0], "L1") && text_is(2, "2 play") &&
               text_is(L::diag_text, "") && text_is(L::link_text, ""),
               "004d: card route draws the rings when no snapshot comes");
         check(opxy::draw::valid(frame), "004d: card route: valid frame");
         // The card route goes quiet for 1.5 s: no link.
         input.elapsed = 1024;
-        loopview::display(state, input, frame);
-        loopview::display(state, input, frame);
+        draw_screen();
+        draw_screen();
         check(text_is(L::source_text, "no link") && !std::strcmp(frame.header[0], "-"), "004d: card route stale: no link");
         // A live snapshot wins over the card route.
         scenarios::mockup(w, 0.55, 10);
@@ -363,11 +375,11 @@ int main() {
             }
             std::memset(&input, 0, sizeof input);
             input.elapsed = static_cast<opxy::i32>(next() % 4000u) - 1000;
-            input.audio_count = next() % 3u ? 1u + next() % 4u : 0u;
+            input.audio_count = next() % 3u ? 1u + next() % m::snapshot_words : 0u;
             for (unsigned i = 0; i < m::snapshot_words; ++i) input.audio_words[i] = r[i];
             // 004d: the card route's words, random too (moving on some frames).
             if ((k & 7u) == 5u) for (unsigned i = 0; i < m::gui_words; ++i) m::gui()[i] = r[(i + k) % m::snapshot_words];
-            loopview::display(state, input, frame);
+            draw_screen();
             valid = opxy::draw::valid(frame);
             for (unsigned i = 0; i < L::texts; ++i) ended = ended && std::memchr(frame.texts[i].chars, 0, sizeof frame.texts[i].chars);
             for (unsigned i = 0; i < 4; ++i) ended = ended && std::memchr(frame.header[i], 0, sizeof frame.header[i]);
