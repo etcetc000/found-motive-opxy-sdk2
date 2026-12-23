@@ -144,6 +144,11 @@ void memory_limited_gestures(u32 budget) {
     EXPECT(h.slot(0).mode() == Slot::kPlay && contents(h.slot(0)) == before,
            "holding for undo cannot overdub a slot without undo");
     h.press();
+    X::looper::engine.reset();
+    h.blocks(400);
+    EXPECT(h.slot(0).mode() == Slot::kPlay && contents(h.slot(0)) == before,
+           "a discontinuity cancels a pending overdub without committing input");
+    h.press();
     EXPECT((contents(h.slot(0)) != before) == (budget == 900000),
            "only a reversible layer can capture audio during gesture detection");
     h.blocks(500);

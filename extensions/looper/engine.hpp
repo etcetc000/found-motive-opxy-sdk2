@@ -529,7 +529,12 @@ public:
     void reset() {
         if (state_ == kRecording) { state_ = kArmed; rec_ = 0; }
         else if (post_active_) { post_active_ = false; seam_fade(); }
-        if (tent_active_) commit();
+        // A reset also ends gesture detection. Discard unconfirmed input.
+        if (tent_active_ || dub_tentative_req_) {
+            if (tent_active_) cancel_tentative();
+            dub_tentative_req_ = false;
+            if (mode_ == kDub) mode_ = kPlay;
+        }
         play_gain_ = dub_gain_ = 0;
         sess_active_ = false;
         jump_left_ = 0;
@@ -993,6 +998,8 @@ public:
         valid_from_ = now_;                 // the ring's history ends here
         since_downbeat_ = 0x40000000u;      // and no press can reach back past it
         hold_armed_ = press_open_ = false;
+        cmd_held_ = 0;
+        cmd_pressed_ = cmd_deferred_ = false;
     }
 
     void process(i32* stereo) {
