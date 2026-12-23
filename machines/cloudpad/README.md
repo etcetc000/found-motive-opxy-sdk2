@@ -51,3 +51,10 @@ CPU (Blackfin simulator, tools/devsim/cloud.sh, one voice, 64-sample block, kit 
 ## Credits
 
 Cloud is original code (MIT) for etcetc000's Open-XY SDK, whose credits and license it keeps. Granular synthesis after Curtis Roads (Microsound, 2001) and Barry Truax; the Position, Size, Density, Spray, Shimmer and Freeze controls follow the familiar layout of hardware granular modules. No third-party code is used.
+
+## Voice allocation
+
+The SDK 2 build reserves 27 sample voice slots. This covers the documented
+stock wrapper indices 0 through 26. It does not change the number of
+grains or harmony voices within a note. On a profiling build, check the
+voice refusal counter during pad rolls, note stealing and browser previews.
