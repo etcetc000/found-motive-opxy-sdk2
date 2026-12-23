@@ -121,7 +121,6 @@ inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Fr
     using namespace opxy::draw;
     using namespace detail;
     ++state.frames;
-    ++m::screen()[0];   // 004g: the looper's engine-page controls work while this screen draws
     const u32 elapsed = static_cast<u32>(clamp(input.elapsed(), 0, 1024));
     if (input.audio.words.size() == m::snapshot_words) {
         bool changed = !state.seen;
@@ -138,7 +137,7 @@ inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Fr
     const bool fast = state.seen && state.words[0] && state.still_q10 < 1536u;
     // The card route's word 0 moves on every looper GUI tick while its file is fresh.
     const volatile u32* g = m::gui();
-    const u32 g0 = g[0];
+    const u32 g0 = g ? g[0] : 0;
     if (g0 != state.gui_last) { state.gui_last = g0; state.gui_still_q10 = 0; }
     else if (state.gui_still_q10 < 60u * 1024u) state.gui_still_q10 += elapsed;
     const bool card = !fast && g0 && state.gui_still_q10 < 1536u;
@@ -147,10 +146,10 @@ inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Fr
     u32 w[m::words];
     for (u32 i = 0; i < m::words; ++i) w[i] = card ? g[i] : state.words[i];
     // 004g: what this frame draws, for the looper's engine-page popups.
-    {
-        volatile u32* s = m::screen();
+    if (volatile u32* s = m::screen()) {
         for (u32 i = 0; i < m::words; ++i) s[2 + i] = w[i];
         s[1] = live ? 1u : 0u;
+        ++s[0];
     }
     const u32 head = w[1];
     const bool playing = live && (head & 1u) != 0;

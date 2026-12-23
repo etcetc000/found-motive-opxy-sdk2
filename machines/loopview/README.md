@@ -8,7 +8,7 @@ The browser preview has no live Looper connection.
 
 ## How the screen gets updates
 
-Both packages use the same private `mirror.hpp` protocol. Each processor
+Use an SDK build with companion display support. Both packages use the same private `mirror.hpp` protocol. Each processor
 has separate memory. The audio processor writes 14 words after each block.
 The silent track stage adds a block count and a marker. It runs even when no
 notes play. SDK 2 sends the 16 words to the display. The display ignores

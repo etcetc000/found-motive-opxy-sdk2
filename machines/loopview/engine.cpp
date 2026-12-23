@@ -24,7 +24,7 @@ inline void track_reset(TrackState& state, Shared&, opxy::u32) { state.unused = 
 inline void track_process(TrackState& state, Shared&, opxy::u32, opxy::Output,
                           opxy::Parameters, opxy::u32, const opxy::AudioContext& audio) {
     const volatile opxy::u32* w = opxy::looper_mirror::mirror();
-    for (opxy::u32 i = 0; i < opxy::looper_mirror::words; ++i) audio.publish_word(i, w[i]);
+    for (opxy::u32 i = 0; i < opxy::looper_mirror::words; ++i) audio.publish_word(i, w ? w[i] : 0);
     state.unused += 1u;
     if (!state.unused) state.unused = 1u;
     audio.publish_word(opxy::looper_mirror::words, state.unused);

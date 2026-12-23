@@ -1,9 +1,9 @@
 // Found Motive Looper protocol. Keep this header identical in both packages.
-// Inline function statics have one definition per linked firmware image.
+// SDK 2 owns one set of channels per processor.
 // Only the audio board uses mirror(). Only the screen board uses gui() and screen().
 // The machine snapshot carries audio state between boards. A missing writer leaves zeros.
 #pragma once
-#include <opxy/core/Types.hpp>
+#include <opxy/ui/Companion.hpp>
 
 namespace opxy { namespace looper_mirror {
 const u32 words = 14;
@@ -33,9 +33,6 @@ const u32 screen_words = 2 + words;
 // 004h: more of a loop's word: bit 6 reversed (or to be, once recorded), bit 7 the loop
 // (or the take) is 1/2 bar (its bars field says 1), bit 13 the next take is 1/2 bar.
 const u32 kReverse = 1u << 6, kHalf = 1u << 7, kNextHalf = 1u << 13;
-// 004h: an extension takes the Looper screen's unshifted encoder turns (tracks 1-8,
-// engine page) by setting engine_turn(): steps signed detents; true takes the turn.
-using EngineTurn = bool (*)(u32 track, u32 position, i32 steps);
 inline u32 slot_word(u32 state, u32 mode, bool will_play, bool waiting, u32 loop_bars, u32 armed_bars, u32 next_bars) {
     return (state & 3u) | (mode & 3u) << 2 | (will_play ? 16u : 0u) | (waiting ? 32u : 0u) |
            (loop_bars & 31u) << 8 | (armed_bars & 31u) << 16 | (next_bars & 31u) << 24;
@@ -47,9 +44,9 @@ inline u32 head_word(bool playing, u32 slot, u32 bpm_x10, u32 bar) {
 
 
 namespace opxy { namespace looper_mirror {
-// Host tests can drive the same storage. Browser previews have no live writer.
-inline volatile u32* mirror() { static volatile u32 local[words]; return local; }
-inline volatile u32* gui() { static volatile u32 local[gui_words]; return local; }
-inline volatile u32* screen() { static volatile u32 local[screen_words]; return local; }
-inline EngineTurn& engine_turn() { static EngineTurn local; return local; }
+// A channel owned by another protocol is unavailable.
+const u32 protocol = 0x464d4c31u;
+inline volatile u32* mirror() { return companionWords(CompanionChannel::Audio, protocol).data(); }
+inline volatile u32* gui() { return companionWords(CompanionChannel::Display, protocol).data(); }
+inline volatile u32* screen() { return companionWords(CompanionChannel::Reply, protocol).data(); }
 }}
