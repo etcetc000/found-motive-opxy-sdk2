@@ -1,5 +1,5 @@
 #include "core.h"
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Tape Loop: a tempo-synced rhythmic latch in the spirit of the OP-XY tape
 // repeat. Original code, MIT, copyright 2026 Open-XY contributors. The effect
@@ -36,8 +36,8 @@ i32 smooth(i32 value, i32 target) {
 }
 
 i32 saturate(i32 a, i32 b) {
-    const opxy::i64 sum = static_cast<opxy::i64>(a) + b;
-    return sum > kMax ? kMax : sum < -kMax ? -kMax : static_cast<i32>(sum);
+    const i32 sum = opxy::q31::add(a, b);
+    return sum < -kMax ? -kMax : sum;
 }
 
 // Full 32-bit samples, one word each, like stock delay and Ping Pong. Kit 007

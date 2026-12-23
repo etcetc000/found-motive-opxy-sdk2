@@ -1,20 +1,184 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "tapelite",
   "name": "FM Loop",
-  "deviceName": "fm loop",
   "parameters": [
-    {"id": "size", "label": "Size", "default": 0.36,
-     "mapping": {"kind": "enum", "labels": ["1:16", "1:8", "1 beat", "2 beats", "1 bar", "2 bars", "4 bars"]}, "display": "enum"},
-    {"id": "pattern", "label": "Pattern", "default": 0.3,
-     "mapping": {"kind": "enum", "labels": ["off", "hold", "alt", "3 on 1", "1 on 3", "2 on 2", "push", "gallop"]}, "display": "enum"},
-    {"id": "decay", "label": "Decay", "default": 1,
-     "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
-    {"id": "level", "label": "Level", "default": 1,
-     "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"},
-    {"id": "dry", "label": "Dry", "default": 0,
-     "mapping": {"kind": "linear", "minimum": 0, "maximum": 1}, "display": "percent"}
+    {
+      "id": "size",
+      "label": "Size",
+      "default": 0.36,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          {
+            "id": "choice0",
+            "label": "1:16"
+          },
+          {
+            "id": "choice1",
+            "label": "1:8"
+          },
+          {
+            "id": "choice2",
+            "label": "1 beat"
+          },
+          {
+            "id": "choice3",
+            "label": "2 beats"
+          },
+          {
+            "id": "choice4",
+            "label": "1 bar"
+          },
+          {
+            "id": "choice5",
+            "label": "2 bars"
+          },
+          {
+            "id": "choice6",
+            "label": "4 bars"
+          }
+        ]
+      },
+      "slot": 0,
+      "unit": "none",
+      "caption": "enumLabel"
+    },
+    {
+      "id": "pattern",
+      "label": "Pattern",
+      "default": 0.3,
+      "mapping": {
+        "kind": "enum",
+        "labels": [
+          {
+            "id": "off",
+            "label": "off"
+          },
+          {
+            "id": "hold",
+            "label": "hold"
+          },
+          {
+            "id": "alt",
+            "label": "alt"
+          },
+          {
+            "id": "choice3",
+            "label": "3 on 1"
+          },
+          {
+            "id": "choice4",
+            "label": "1 on 3"
+          },
+          {
+            "id": "choice5",
+            "label": "2 on 2"
+          },
+          {
+            "id": "push",
+            "label": "push"
+          },
+          {
+            "id": "gallop",
+            "label": "gallop"
+          }
+        ]
+      },
+      "slot": 1,
+      "unit": "none",
+      "caption": "enumLabel"
+    },
+    {
+      "id": "decay",
+      "label": "Decay",
+      "default": 1,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 2,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "level",
+      "label": "Level",
+      "default": 1,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 3,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "dry",
+      "label": "Dry",
+      "default": 0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 4,
+      "unit": "none",
+      "caption": "stock00to99"
+    }
   ],
   "presets": {},
-  "resources": {"bufferBytes": 352800, "transport": 1}
+  "resources": {
+    "bufferBytes": 352800,
+    "transport": 1
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "size",
+        false,
+        [
+          "choice0",
+          "choice1",
+          "choice2",
+          "choice3",
+          "choice4",
+          "choice5",
+          "choice6"
+        ]
+      ],
+      [
+        "pattern",
+        false,
+        [
+          "off",
+          "hold",
+          "alt",
+          "choice3",
+          "choice4",
+          "choice5",
+          "push",
+          "gallop"
+        ]
+      ],
+      [
+        "decay",
+        false,
+        []
+      ],
+      [
+        "level",
+        false,
+        []
+      ],
+      [
+        "dry",
+        false,
+        []
+      ]
+    ],
+    "shift": []
+  }
 }

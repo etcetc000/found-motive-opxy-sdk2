@@ -1,6 +1,6 @@
 # Tape
 
-Send effect. Effect 11 on the stock FX page. It asks for 16384 bytes of the send scratch buffer and keeps its other state in the effect slot.
+SDK 2 send effect on the stock FX page. The stereo delay uses 16,384 bytes of scratch memory. Kit 056 used effect 11. Check the assigned number in the build layout before loading an old project.
 
 The return is stereo. Dry is the stock source mixer, so this machine does not add dry audio inside `process`.
 

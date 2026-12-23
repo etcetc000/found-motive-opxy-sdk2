@@ -1,5 +1,5 @@
 #include "core.h"
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Tape character send. Original code, MIT, copyright 2026 Open-XY contributors.
 // The effect API and Q31 helpers are Open-XY, MIT, copyright the Open-XY
@@ -32,10 +32,13 @@ const i32 kDark = 64424509;        // tone coefficient 0.03 (about 210 Hz)
 
 i32 control(i32 word) { return word < 0 ? 0 : word; }
 
-i32 add(i32 a, i32 b) {
-    if (b > 0 && a > kMax - b) return kMax;
-    if (b < 0 && a < kMin - b) return kMin;
-    return a + b;
+using opxy::q31::add;
+
+// Half the distance fits in Q31 even when the samples have opposite signs.
+// Add it in two steps so a full-scale transition cannot overflow.
+i32 blend(i32 from, i32 to, i32 fraction) {
+    const i32 step = opxy::q31::multiply(opxy::q31::half(to) - opxy::q31::half(from), fraction);
+    return add(add(from, step), step);
 }
 
 // About 6 ms per knob, so turning a knob never clicks. Lands exactly on the
@@ -66,7 +69,7 @@ i32 at_age(const i32* line, const State& state, u32 age) {
 
 // near + (far - near) * part / 256 at full precision, no overflow.
 i32 lerp(i32 near, i32 far, i32 part) {
-    return near + opxy::q31::multiply(opxy::q31::half(far) - opxy::q31::half(near), part << 23) * 2;
+    return blend(near, far, part << 23);
 }
 
 // x in, 1.5u - 0.5u^3 on u = gain * x clamped to +-1, times `trim`.
@@ -163,8 +166,8 @@ void process(State& state, opxy::Buffer buffer, opxy::Channel left, opxy::Channe
             r = lerp(at_age(right_line, state, whole), at_age(right_line, state, whole + 1u), part);
         }
         if (drive) {
-            l = add(l, opxy::q31::multiply(add(saturate(l, gain_q27, trim), -l), drive));
-            r = add(r, opxy::q31::multiply(add(saturate(r, gain_q27, trim), -r), drive));
+            l = add(l, opxy::q31::multiply(opxy::q31::subtract(saturate(l, gain_q27, trim), l), drive));
+            r = add(r, opxy::q31::multiply(opxy::q31::subtract(saturate(r, gain_q27, trim), r), drive));
         }
         if (chance) {
             state.noise = state.noise * 1664525u + 1013904223u;
@@ -185,8 +188,8 @@ void process(State& state, opxy::Buffer buffer, opxy::Channel left, opxy::Channe
             r = add(r, state.crackle);
         }
         if (coefficient != kMax) {
-            state.tone[0] = add(state.tone[0], opxy::q31::multiply(opxy::q31::half(l) - opxy::q31::half(state.tone[0]), coefficient) * 2);
-            state.tone[1] = add(state.tone[1], opxy::q31::multiply(opxy::q31::half(r) - opxy::q31::half(state.tone[1]), coefficient) * 2);
+            state.tone[0] = blend(state.tone[0], l, coefficient);
+            state.tone[1] = blend(state.tone[1], r, coefficient);
             l = state.tone[0];
             r = state.tone[1];
         } else {
