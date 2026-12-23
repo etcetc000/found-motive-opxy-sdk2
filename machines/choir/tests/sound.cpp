@@ -72,7 +72,38 @@ double band(const opxy::i32* x, unsigned n, double f0, double hz) {
 }
 }
 
+// Compare with a voice that recomputes every filter on every block.
+bool exact_formants() {
+    fmchoir::Voice cached{}, reference{};
+    fmchoir::Shared a{}, b{};
+    fmchoir::initialize(cached, a, 1);
+    fmchoir::initialize(reference, b, 1);
+    opxy::i32 x[64], y[64], p[8];
+    opxy::u32 pitch[64];
+    Params k;
+    k.fill = 1;
+    for (unsigned block = 0; block < 2400; ++block) {
+        if (block % 400 == 0) {
+            fmchoir::start(cached, a, 1);
+            fmchoir::start(reference, b, 1);
+            k.cons = (block / 400) * 0.2;
+            k.vowel = 1 - k.cons;
+        }
+        k.vib = block < 800 ? 0 : 1;
+        k.human = k.vib;
+        k.fill = block % 400 < 100 ? 0 : 1;
+        fill_p(p, k);
+        for (auto& value : pitch) value = increment(block < 1200 ? 57 : 36 + (block % 300) * 0.2);
+        for (auto& singer : reference.singer) singer.tuned_midi = 255;
+        fmchoir::render(cached, a, 1, x, p, pitch);
+        fmchoir::render(reference, b, 1, y, p, pitch);
+        if (std::memcmp(x, y, sizeof x)) return false;
+    }
+    return true;
+}
+
 int main() {
+    check("reuse preserves formants across pitch, fill and onset changes", exact_formants());
     Params k; k.vib = 0; k.human = 0; k.vary = 0;
     double one[1] = {57};
     chord(one, 1, k, 800, true);

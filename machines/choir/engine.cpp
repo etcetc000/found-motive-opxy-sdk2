@@ -117,7 +117,8 @@ void onset(Singer& g, Shared& sh, Voice& v, opxy::Parameters p, u32 type, i32 in
     const u32 vary10 = slot10(p, 5), human10 = slot10(p, 6), cons10 = slot10(p, 1);
     u32& seed = sh.seed;
     seed ^= v.noise; xorshift(seed); v.noise ^= seed >> 3;
-    g.on = 1; g.type = type; g.interval = interval;
+    g.on = 1; g.type = opxy::u8(type); g.interval = interval;
+    g.tuned_midi = 255;
     i32 vowel = i32(slot10(p, 2)) * 4;                      // 0..4092: a e i o u
     u32 consonant = 0;
     for (u32 tries = 0; tries < 4; ++tries) {
@@ -132,7 +133,7 @@ void onset(Singer& g, Shared& sh, Voice& v, opxy::Parameters p, u32 type, i32 in
         const u32 pick = (u32(vowel) >> 8) * 8u + consonant;  // 16 vowel steps
         if (pick != sh.last_pick[type] || vary10 < 8u) { sh.last_pick[type] = pick; break; }
     }
-    g.vowel = vowel; g.consonant = consonant;
+    g.vowel = vowel; g.consonant = opxy::u8(consonant);
     g.detune = (signed10(seed) * i32(human10) * 3) >> 20; // up to +-3 cents at full humanize (kit 011: 32)
     if (fill) g.detune += (signed10(seed) * 3) >> 10;      // doubles sit a little apart, +-3 cents
     i32 delay = i32(u32(signed10(seed) + 1024) * human10 >> 9);   // up to about 46 ms
@@ -203,7 +204,13 @@ void sing(Singer& g, u32 base, i32* mix, i32 blend, u32 vib10, u32 human10) {
     }
     const u32 f0 = ((g.increment >> 12) * 44100u) >> 20;  // last block's pitch, Hz
     const u32 midi = midi_of(g.increment ? g.increment : scale16(base, cents_ratio(g.interval)));
-    tune(g, opening, f0, midi);
+    // The singer, vowel and consonant stay fixed until the next onset.
+    if (g.tuned_midi != midi || g.tuned_hz != f0 || g.tuned_opening != opening) {
+        tune(g, opening, f0, midi);
+        g.tuned_midi = opxy::u8(midi);
+        g.tuned_hz = opxy::u16(f0);
+        g.tuned_opening = opxy::u16(opening);
+    }
     // A smoother, darker source high up, and less breath and noise.
     const u32 over = midi > 62u ? midi - 62u : 0u;
     i32 soft = t.tilt - i32(over * 420u); if (soft < 7000) soft = 7000;

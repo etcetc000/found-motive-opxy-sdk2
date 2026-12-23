@@ -6,8 +6,12 @@ const opxy::u32 kSingers = 8;  // singers one voice can carry: its lead plus fil
 const opxy::u32 kRoom = 256;   // short room delay, samples
 // One singer: a glottal source through a parallel formant bank.
 struct Singer {
-    opxy::u32 on;          // 1 while singing (or fading out)
-    opxy::u32 type;        // 0..7, bass to soprano
+    opxy::u8 on;           // 1 singing, 2 fading out
+    opxy::u8 type;         // 0..7, bass to soprano
+    opxy::u8 consonant;    // 0 none, 1 m, 2 n, 3 l, 4 d, 5 t
+    opxy::u8 tuned_midi;   // 0..127, or 255 after a new onset
+    opxy::u16 tuned_hz;
+    opxy::u16 tuned_opening;
     opxy::u32 phase;       // glottal phase
     opxy::u32 increment;   // this block's phase step
     opxy::i32 interval;    // cents from the played note (fill singers double it)
@@ -18,7 +22,6 @@ struct Singer {
     opxy::i32 shimmer;     // this period's amplitude, Q15
     opxy::u32 jitter;      // this period's step multiplier, Q16
     opxy::i32 vowel;       // picked vowel position, 0..4096 (a e i o u)
-    opxy::u32 consonant;   // 0 none, 1 m, 2 n, 3 l, 4 d, 5 t
     opxy::i32 delay;       // samples before it starts
     opxy::i32 age;         // samples sung
     opxy::i32 gain;        // fade, Q15 (rises at onset, falls when dropped)
