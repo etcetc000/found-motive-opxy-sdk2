@@ -95,15 +95,30 @@ Do not migrate original projects with these drafts.
    backup copy. The command checks companion data against the project bytes.
    A machine listed there was available in the saving firmware. The list
    does not tell you which tracks use it.
-3. Compare the original layout with the destination layout. If a companion
-   is missing or stale, the original numbers can select different sounds.
-   Do not write a companion from the destination layout. If an assignment
-   changed or you cannot verify it, rebuild the affected tracks in a new
-   project. Never edit IDs in a binary save.
+3. From this repository, compare a Kit 056 backup with the SDK 2 build.
+
+   ```sh
+   python tools/check_kit056.py ../open-xy backup/song.xy sdk2-build --original backup/layout.json
+   ```
+
+   Use a trusted SDK 2 checkout. Keep the destination `layout.json` and
+   `verification.json` from the same build together in `sdk2-build`.
+   The layout can reserve numbers for machines absent from the build.
+   The checker uses the verification report to exclude them. It reads the
+   companion and leaves all files unchanged. It cannot identify active
+   tracks or verify audio. If the original layout is missing, omit
+   `--original`. The companion does not list player numbers.
+
+   Exit code 1 flags assignments or player data for review. Code 2 means
+   the comparison failed. Code 0 covers the listed assignments only.
+   If a companion is missing or stale, the original numbers can select
+   different sounds. Do not write a companion from the destination layout.
+   Rebuild affected tracks in a new project if an assignment changed or you
+   cannot verify it. Never edit IDs in a binary save.
 4. Check these cases before saving a copy.
 
    - **Choir and Conductor** use `fmchoir` and `fmconductor` in SDK 2.
-     The old IDs can select unrelated machines. If the old Choir ID is
+     The old IDs can select unrelated machines. If either old ID is
      missing, even a valid companion can map that instrument to Prism.
      Use the ported presets or recreate the controls by hand.
    - **Tape effects** can change send numbers. Verify both sends and levels.
