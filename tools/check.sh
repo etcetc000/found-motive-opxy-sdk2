@@ -10,6 +10,8 @@ set -e
 here="$(cd "$(dirname "$0")/.." && pwd)"
 sdk="${1:?usage: check.sh /path/to/open-xy [--firmware]}"
 shift || true
+# Reject mixed checkouts before applying historical patches.
+python3 "$here/tools/check_sdk2.py" --legacy-only
 "$here/sdk-patches/apply.sh" "$sdk"
 cd "$sdk"
 args=""
