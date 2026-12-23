@@ -78,6 +78,13 @@ including hidden files, and the project files together.
 
 ## Use an old project safely
 
+**Before you close a Kit 056 project with Conductor**, write down the lane
+settings, routes, seed and drum keys. The Kit 056 save callback received
+188 bytes for a 200-byte song and could omit the entire song record.
+A file backup cannot recover omitted settings. If you have a record under
+`conductor`, the new `fmconductor` ID does not load it automatically.
+Recreate the settings manually. Do not rename the record.
+
 Keep Kit 056 available. Use it to record a reference mix and note the instrument,
 effect and player on each track. The SDK 2 drafts still need device tests.
 Do not migrate original projects with these drafts.
@@ -115,7 +122,7 @@ Do not migrate original projects with these drafts.
    tracks or verify audio. If the original layout is missing, omit
    `--original`. The companion does not list player numbers.
 
-   Exit code 1 flags assignments or player data for review. Code 2 means
+   Exit code 1 flags assignments, Conductor records or player data for review. Code 2 means
    the comparison failed. Code 0 covers the listed assignments only.
    If a companion is missing or stale, the original numbers can select
    different sounds. Do not write a companion from the destination layout.

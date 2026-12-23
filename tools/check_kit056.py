@@ -133,6 +133,21 @@ def audit(pr, project, destination, original=None):
             action = "Recreate the track with" if key in layout.get(port, {}) else "Destination lacks"
             print(f"  {action} {port}.")
 
+    control = doc["sections"].get(pr.CONTROL)
+    records = control.get("machines") if isinstance(control, dict) else None
+    if "conductor" in saved or (isinstance(records, dict) and "conductor" in records):
+        song = pr.kept_data(doc, data).get("conductor")
+        # The controller writes a little-endian version followed by the song.
+        sizes = {0x434E4432: 188, 0x434E4433: 188, 0x434E4434: 200}
+        if not song:
+            print("No readable Conductor song record. Kit 056 could omit it when saving.")
+        elif sizes.get(int.from_bytes(song[:4], "little")) != len(song):
+            print("Unknown Conductor record size or version. Keep the original backup.")
+        else:
+            print(f"Found a {len(song)}-byte Conductor record. fmconductor cannot load the old ID automatically.")
+        print("If you use Conductor, note the lanes, routes, seed and drum keys before closing the old project.")
+        review = True
+
     part = pr.part_path(project)
     if pr.PARTS in doc["sections"] and part.is_file() and part.stat().st_size > 256 * 1024:
         raise ValueError("The player data file exceeds the firmware limit.")
