@@ -1144,6 +1144,8 @@ private:
         char text[32];
     };
     Set set_;
+    // A recording deferred for lack of RAM is not a user-cleared slot.
+    SetEntry unloaded_[slots];
     volatile u32 last_seq_;        // the newest request handled (the job's)
     bool flip_;
     u32 flip_bit_, flip_slot_;
@@ -1782,6 +1784,7 @@ private:
         // Every loop faded out and its memory given back before the new ones take it.
         for (u32 i = 0; i < slots; ++i) if (slot_[i].clear_pending() || slot_[i].drop) return;
         for (u32 i = 0; i < retire_slots; ++i) if (deferred_[i] || retired_[i]) return;
+        for (u32 i = 0; i < slots; ++i) unloaded_[i].used = 0;
         set_.entry = set_.step = 0;
         set_to(kSetLoad);
     }
@@ -1936,6 +1939,14 @@ private:
         bool wrote = false, full = false;
         if (set_.failed) append(text, sizeof text, 0, set_.fail_text);   // the set on the card stays as it was
         else {
+            // Keep the original WAV reference across manual saves and autosaves.
+            // Each slot contributes either its current recording or its deferred entry.
+            const u32 active_count = set_.file.count;
+            u32 recorded = 0;
+            for (u32 i = 0; i < set_.file.count; ++i) recorded |= 1u << set_.file.e[i].slot;
+            for (u32 i = 0; i < slots; ++i)
+                if (unloaded_[i].used && !(recorded & (1u << i)))
+                    set_.file.e[set_.file.count++] = unloaded_[i];
             seal(set_.file);
             char path[96];
             set_path(path, sizeof path, set_.key);
@@ -1951,8 +1962,16 @@ private:
             // 004f: only now, with the new set in place, the versions it replaced go.
             autosave_.removed = 0;
             if (ok && had_prior) cleanup(autosave_.prior, set_.file);
+            if (ok) for (u32 i = 0; i < slots; ++i)
+                if (recorded & (1u << i)) unloaded_[i].used = 0;
             const u32 count = set_.file.count;
             if (!ok) append(text, sizeof text, 0, f ? "loops not saved: card full?" : "loops not saved: can't write");
+            else if (count > active_count) {
+                u32 k = append(text, sizeof text, 0, "saved ");
+                k = append_number(text, sizeof text, k, active_count);
+                k = append(text, sizeof text, k, ", kept ");
+                append_number(text, sizeof text, k, count - active_count);
+            }
             else if (!count) append(text, sizeof text, 0, "saved: no loops");
             else {
                 u32 k = append(text, sizeof text, 0, "saved ");
@@ -2017,7 +2036,7 @@ private:
                 if (now.e[j].slot == e.slot && !same_name(now.e[j].name, e.name)) replaced = true;
                 if (same_name(now.e[j].name, e.name)) named = true;
             }
-            if (replaced && !named) gone[count++] = e.name;
+            if (replaced && !named && e.slot < slots && !unloaded_[e.slot].used) gone[count++] = e.name;
         }
         if (!count) return;
         if (!read_keep<M>([&](const char* record, u32, u32) {
@@ -2094,9 +2113,17 @@ private:
             u32* p = nullptr;
             bool undo = false;
             u32 bytes = 0;
-            if (full <= budget()) { p = static_cast<u32*>(M::allocate(full)); if (p) { undo = true; bytes = full; } }
+            // Give every remaining recording priority over this slot's undo buffer.
+            u32 reserve = 0;
+            for (u32 i = set_.entry + 1; i < set_.file.count; ++i)
+                reserve += set_.file.e[i].frames * 4u;
+            if (full + reserve <= budget()) { p = static_cast<u32*>(M::allocate(full)); if (p) { undo = true; bytes = full; } }
             if (!p && frames * 4 <= budget()) { p = static_cast<u32*>(M::allocate(frames * 4)); if (p) bytes = frames * 4; }
-            if (!p) { load_fail(set_.no_memory); return; }
+            if (!p) {
+                unloaded_[e.slot] = e;
+                load_fail(set_.no_memory);
+                return;
+            }
             held_bytes_ = held_bytes_ + bytes;
             set_.p = p; set_.bytes = bytes; set_.undo = undo; set_.frames = frames; set_.read = 0;
             set_.step = 1;

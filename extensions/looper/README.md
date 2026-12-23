@@ -11,6 +11,23 @@ The SDK project callback stages the set until the project buffer becomes active.
 The host tests exercise this path. Project switching and recovery still need
 device tests. Do not use this draft to migrate projects.
 
+## Loop memory
+
+The four slots share a 32 MiB recording budget in the sample pool. At 120 BPM,
+four 8-bar loops can fit with undo. Four 16-bar loops can fit with less undo.
+Long takes at slower tempos can shorten when memory is tight. Reloading a set
+reserves space for the remaining recordings before it allocates undo.
+
+**Loaded 3, 1 no memory** means one recording stayed on the card. A later
+**saved 3, kept 1** retains that reference in the set. Avoid recording over
+the unloaded slot. Free sample memory and reload the project from another
+project to try again. If you record a replacement in that slot and save, the
+set uses the new take. The old WAV stays on the card.
+
+A save also needs temporary space for a stereo copy of one loop. If the
+recorder reports insufficient memory, keep the project open. Free sample
+memory, retry the save and check the result before switching projects.
+
 ## Project recovery
 
 Back up the projects folder and the complete `samples/user/looper` folder
