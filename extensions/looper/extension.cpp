@@ -824,7 +824,8 @@ struct EngineKeys {
     static const char* press_cue(u32 w, bool playing) {
         if (w == 0xffffffffu) return "";
         const u32 state = w & 3u, mode = (w >> 2) & 3u;
-        if (state == ::opxy::looper_mirror::kEmpty) return "rec";
+        if (state == ::opxy::looper_mirror::kEmpty)
+            return (w & ::opxy::looper_mirror::kUnloaded) ? "replace saved loop" : "rec";
         if (state == ::opxy::looper_mirror::kArmed) return "cancel";
         if (state == ::opxy::looper_mirror::kRec) return "";
         if (!(w & 16u)) return "play";
@@ -871,7 +872,9 @@ struct EngineKeys {
                 send(::looper::kSlotHold, n);
                 const u32 w = slot_word(n, now);
                 if (muted_at_down[n]) cue(n, "cleared");
-                else if (w != 0xffffffffu && (w & 3u) == ::opxy::looper_mirror::kLoop) cue(n, "undo/redo");
+                else if (w != 0xffffffffu && (w & 3u) == ::opxy::looper_mirror::kLoop) {
+                    cue(n, (w & ::opxy::looper_mirror::kNoUndo) ? "no undo" : "undo/redo");
+                }
             } else if (!is_down && down[n]) {
                 down[n] = false;
                 if (!shifted[n] && !held_sent[n]) {
@@ -1551,7 +1554,9 @@ void publish_mirror() {
         // 004h: 1/2 bar shows as 1 with its bit; reversed (or to be) has its own.
         w[2 + 3 * i] = m::slot_word(state, mode, s.will_play(), s.waiting_memory(), s.loop_bars(), s.armed_bars(), s.bars_setting ? s.bars_setting : 1) |
                        (s.reverse_wanted() ? m::kReverse : 0u) | (s.half() && state != m::kEmpty ? m::kHalf : 0u) |
-                       (s.bars_setting == 0 ? m::kNextHalf : 0u);
+                       (s.bars_setting == 0 ? m::kNextHalf : 0u) |
+                       (state == m::kEmpty && engine.unloaded(i) ? m::kUnloaded : 0u) |
+                       (state == m::kLoop && !s.undo_available() && !s.redo_available() ? m::kNoUndo : 0u);
         w[3 + 3 * i] = rec ? s.recorded() : s.position();
         w[4 + 3 * i] = rec ? s.target() : s.length();
     }
