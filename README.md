@@ -42,6 +42,25 @@ And one extension in `extensions/`:
 | --- | --- |
 | `looper` | Four stereo loops on the Aux 5 input, locked to the project's bars. One button record, overdub, undo and redo, clear. Loops save with each project. Use the matching `loopview` screen and the SDK 2 live input, companion, worker and project file services |
 
+## High CPU
+
+The SDK recommends at most 3.5% of the audio block budget per voice or
+callback, for both the mean and the peak. The integrated SDK 2 build
+exceeded that recommendation on an OP-XY in these tests.
+
+- Choir, Guitar, Electric, Piano, Groove Kit, CloudPad and VocalTune had
+  **high averages and peaks**. Start with a single note. Choir at maximum Fill
+  averaged 15.23%. Guitar peaked at 17.62%.
+- Upright, Conductor and Loopview had **high peaks only**. FM Tape
+  also exceeded the peak recommendation in a separate test with Wow, Flutter,
+  Drive and Dust at maximum and Tone at one third.
+
+These are synthetic measurements. Conductor's voice measurement excludes its
+note generator and destination instruments. Loopview's voice measurement
+excludes the Aux 5 recorder.
+Scale Chord has no audio callback. Check the real project for dropouts
+before performance.
+
 ## Test the SDK 2 ports
 
 Each machine declares its SDK in machine.json. Use an Open-XY SDK 2 checkout
