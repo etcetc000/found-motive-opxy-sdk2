@@ -185,7 +185,12 @@ bool renameFile(const char* from, const char* to) {
 }
 bool removeFile(const char* path) { card_call(); if (fake::files.count(path)) fake::card_log.push_back(std::string("remove ") + path); return fake::files.erase(path) != 0; }
 void makeFolder(const char* path) { card_call(); if (fake::folders.count(fake::parent(path))) fake::folders[path] = true; }
-bool fileExists(const char* path) { card_call(); return fake::files.count(path) != 0; }
+bool fileExists(const char* path) {
+    auto* f = fileOpen(path, "rb");
+    if (!f) return false;
+    fileClose(f);
+    return true;
+}
 }}
 
 namespace {

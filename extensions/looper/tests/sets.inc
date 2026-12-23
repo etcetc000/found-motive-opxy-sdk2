@@ -227,6 +227,32 @@ void first_save_as(bool reopen) {
            "Save As before first recording permits a loop save");
 }
 
+void transient_missing_set() {
+    card_with_projects();
+    power_cycle();
+    Gui g;
+    open_project(g, "/projects/source.xy");
+    g.play();
+    g.blocks(300);
+    EXPECT(record(g, 0, 0) && minus(g) == "saved 1 loop", "save a source before a temporary read error");
+    const std::string source = kFolder + "sets/" + lp::shared().key + ".set";
+    const auto saved = fake::files.at(source);
+    power_cycle();
+    Gui fresh;
+    fake::fail_read_open = source;
+    open_project(fresh, "/projects/source.xy");
+    fresh.blocks(1000);
+    fake::fail_read_open.clear();
+    EXPECT(X::looper::no_manifest, "failed read opens on both processors simulate a missing set");
+    fake::files[source + ".bak"] = saved;
+    fake::files.erase(source);
+    hook_save("/projects/after.xy");
+    fresh.blocks(300);
+    const std::string target = kFolder + "sets/" + lp::shared().key + ".set";
+    EXPECT(target != source && fake::files[source] == saved && fake::files[target] == saved &&
+           !X::looper::no_manifest, "Save As rechecks the recovered card and copies the restored backup");
+}
+
 void new_project_and_rename() {
     card_with_projects();
     power_cycle();
@@ -638,6 +664,7 @@ void run_all() {
     project_switches();
     first_save_as(false);
     first_save_as(true);
+    transient_missing_set();
     new_project_and_rename();
     damaged_files();
     monitoring_off_and_lost_jobs();
