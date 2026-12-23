@@ -21,6 +21,9 @@ the machine and extension guides.
    audio-render CPU record.
 5. Test the pinned source, presets, project recall and sound with the SDK
    dependencies on the target branch. Keep SDK changes in separate pull requests.
+   For unreleased SDK changes, target `staging` and run
+   `python sdk.py catalog check --base origin/staging`. Otherwise target `main`
+   and use `--base origin/main`.
 
 ## Submit the recorder separately
 

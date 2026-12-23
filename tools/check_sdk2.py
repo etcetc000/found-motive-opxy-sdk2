@@ -40,6 +40,15 @@ def main(args):
     if args == ["--legacy-only"]:
         if selected:
             raise SystemExit("Use tools/check_sdk2.py for a branch with SDK 2 machines.")
+        # Extensions have no SDK version. Only the Kit 056 control bank uses the old patches.
+        path = root / "extensions/looper/extension.json"
+        legacy = {"controls": True, "button": 4, "bank": {"row": 0, "rows": [1, 2]}, "tick": True}
+        try:
+            extension = json.loads(path.read_text(encoding="utf-8"))
+            if extension["id"] != "looper" or extension["live_input"] != legacy:
+                raise ValueError("Legacy patches require the Kit 056 Looper. Test the SDK 2 extension separately.")
+        except (OSError, KeyError, ValueError, TypeError) as error:
+            raise SystemExit(f"Check {path}. {error}") from error
         return 0
     if args == ["--list"]:
         return 0
