@@ -1135,7 +1135,7 @@ private:
         u32 mark[slots];           // each slot's version when it went into the set
         u32 xmark[slots];          // 004h: and its settings' version
         // Loading.
-        bool clearing, dropped, had, unreadable, kept;
+        bool clearing, dropped, had, unreadable, kept, no_manifest;
         u32 entry, step, loaded, missing, bad, no_memory, skipped;
         typename M::File* file_handle;
         u32* p;
@@ -1903,6 +1903,7 @@ private:
     }
     // sets/<key>.set into set_.file: none (count 0) when missing, unreadable when bad.
     void read_set() {
+        set_.no_manifest = false;
         set_.unreadable = false;
         set_.file.count = 0;
         if (!set_.key[0]) return;
@@ -1910,7 +1911,7 @@ private:
         set_path(path, sizeof path, set_.key);
         if (!recover_metadata<M>(path)) { set_.unreadable = true; return; }
         typename M::File* f = M::file_open(path, "rb");
-        if (!f) return;
+        if (!f) { set_.no_manifest = true; return; }
         SetFile& s = set_.file;
         const u32 n = M::file_read(&s, 1, sizeof s, f);
         M::file_close(f);
@@ -2046,7 +2047,7 @@ private:
         for (u32 k = 0; k < sizeof a; ++k) reinterpret_cast<unsigned char*>(&a)[k] = 0;
         a.magic = loaded_magic;
         a.seq = set_.seq;
-        a.stage = stage;
+        a.stage = !stage && set_.no_manifest && !set_.kept ? 2u : stage;
         append(a.note, sizeof a.note, 0, note);
         append(a.text, sizeof a.text, 0, text);
         if (stage == 0) {   // 004h: the loops' rows, for the GUI (every recorded loop, loaded or kept)

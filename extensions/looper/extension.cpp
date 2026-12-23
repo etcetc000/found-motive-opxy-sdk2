@@ -284,7 +284,7 @@ bool keep_names(const ::looper::SetFile& set) {
 }
 // A project saved under a new name (Save As, or the first name): its set comes along.
 char copy_from[::looper::key_bytes], copy_to[::looper::key_bytes];
-bool copy_pending, copy_failed;
+bool copy_pending, copy_failed, no_manifest;
 volatile bool copy_done;
 bool copy_ok;
 u32 copy_posted, copy_ticket;
@@ -325,7 +325,7 @@ void copy_set_job(u32 ticket) {
 char sidecar_key[::looper::key_bytes];
 void sidecar_job(u32) {
     const auto& project = lp::shared();
-    if (!project.workspace_bytes || !lp::same(project.key, sidecar_key)) return;
+    if (!project.workspace_bytes || project.renamed_from[0] || !lp::same(project.key, sidecar_key)) return;
     lp::Sidecar r;
     for (u32 k = 0; k < sizeof r; ++k) reinterpret_cast<unsigned char*>(&r)[k] = 0;
     r.magic = lp::sidecar_magic;
@@ -379,6 +379,13 @@ void project_tick(u32 now) {
         if (copy_ok) {
             lp::copy(gui_held_key, copy_to, sizeof gui_held_key);
             copy_failed = false;
+            if (!want_load && lp::same(p.key, copy_to)) {
+                p.renamed_from[0] = 0;
+                if (p.workspace_bytes) {
+                    lp::copy(sidecar_key, copy_to, sizeof sidecar_key);
+                    looper_io::post(sidecar_job, 0);
+                }
+            }
         } else {
             looper_io::popup("loops: Save As failed, retry");
             copy_failed = true;
@@ -387,6 +394,7 @@ void project_tick(u32 now) {
             if (!want_load && lp::same(p.key, copy_to)) {
                 lp::copy(p.key, copy_from, sizeof p.key);
                 p.temporary = move_unnamed;
+                p.renamed_from[0] = 0;
             }
         }
     }
@@ -394,12 +402,17 @@ void project_tick(u32 now) {
         copy_posted = now;
         looper_io::post(copy_set_job, copy_ticket);
     }
-    if (p.renames != renames_seen && !copy_pending && gui_save == kIdle) {
+    if (p.renames != renames_seen && !copy_pending && gui_save == kIdle && !want_load && gui_load == kLoadIdle) {
         renames_seen = p.renames;
         if (lp::valid_key(p.renamed_from) && lp::valid_key(p.key)) {
             lp::copy(copy_from, lp::valid_key(gui_held_key) ? gui_held_key : p.renamed_from, sizeof copy_from);
             lp::copy(copy_to, p.key, sizeof copy_to);
-            if (lp::same(copy_from, copy_to)) { copy_failed = false; return; }
+            if (lp::same(copy_from, copy_to) || (no_manifest && lp::same(copy_from, gui_held_key))) {
+                copy_failed = false;
+                lp::copy(gui_held_key, copy_to, sizeof gui_held_key);
+                p.renamed_from[0] = 0;
+                return;
+            }
             move_unnamed = p.move_on_rename && lp::same(copy_from, p.renamed_from);
             copy_pending = true;
             copy_done = false;
@@ -488,6 +501,7 @@ void load_tick(u32 now) {
                 lp::copy(later_text, loaded_text, sizeof later_text);
                 later_at = now + kLaterMs;
             } else if (loaded_text[0]) looper_io::popup(loaded_text);
+            no_manifest = !load_has_set && loaded_stage == 2;
             lp::copy(gui_held_key, load_key, sizeof gui_held_key);
             // 004h: the rows (Aux 5 Shift and the engine page) take each loop's saved
             // length and level.
@@ -1356,6 +1370,7 @@ void input_tick() {
             gui_save = kIdle;
             if (answer[0] == 's' && answer[1] == 'a' && answer[2] == 'v' && answer[3] == 'e' && answer[4] == 'd') {
                 lp::copy(sidecar_key, save_key, sizeof sidecar_key);   // 004e
+                no_manifest = false;
                 lp::copy(gui_held_key, save_key, sizeof gui_held_key);
                 looper_io::post(sidecar_job, 0);
             }

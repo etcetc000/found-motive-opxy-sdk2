@@ -55,7 +55,7 @@ void power_cycle() {
     X::looper::gui_load = X::looper::kLoadIdle;
     X::looper::load_prepared = X::looper::load_polled = X::looper::load_polling = false;
     X::looper::project_started = X::looper::expect_swap = X::looper::want_load = false;
-    X::looper::copy_pending = X::looper::copy_failed = X::looper::copy_done = false;
+    X::looper::no_manifest = X::looper::copy_pending = X::looper::copy_failed = X::looper::copy_done = false;
     X::looper::gui_seq = 0;
     X::looper::gui_held_key[0] = 0;
     X::looper::later_text[0] = 0;
@@ -200,6 +200,19 @@ void project_switches() {
     EXPECT(fake::popups.empty(), "004e: nothing to clear and nothing to load: no popup");
 }
 
+void first_save_as() {
+    card_with_projects();
+    power_cycle();
+    Gui g;
+    open_project(g, "/projects/empty.xy");
+    g.play();
+    g.blocks(300);
+    hook_save("/projects/first.xy");
+    g.blocks(300);
+    EXPECT(!X::looper::copy_failed && record(g, 0, 0) && minus(g) == "saved 1 loop",
+           "Save As before first recording permits a loop save");
+}
+
 void new_project_and_rename() {
     card_with_projects();
     power_cycle();
@@ -259,6 +272,10 @@ void new_project_and_rename() {
     names = original_names;
     fake::fail_rename = X::looper::kCopyTemporary;
     hook_save("/projects/song2.xy");
+    hook_save(kWorkspace);
+    lp::Sidecar pending{};
+    std::memcpy(&pending, fake::files.at("/projects/workspace.fml").data(), sizeof pending);
+    EXPECT(source == pending.key, "workspace during Save As retains the committed key");
     g.blocks(300);
     fake::fail_rename.clear();
     EXPECT(saw("loops: Save As failed, retry") && X::looper::copy_failed && source == lp::shared().key &&
@@ -605,6 +622,7 @@ void run_all() {
     keys_and_names();
     save_and_power_cycle();
     project_switches();
+    first_save_as();
     new_project_and_rename();
     damaged_files();
     monitoring_off_and_lost_jobs();

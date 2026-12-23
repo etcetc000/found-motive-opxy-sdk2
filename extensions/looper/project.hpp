@@ -148,7 +148,7 @@ template <class F> void saved(Shared& s, const char* path, bool measured, u32 by
         Sidecar r;
         r.magic = sidecar_magic; r.bytes = bytes; r.crc = crc;
         for (u32 i = 0; i < key_bytes; ++i) r.key[i] = 0;
-        copy(r.key, s.key, key_bytes);
+        copy(r.key, s.renamed_from[0] ? s.renamed_from : s.key, key_bytes);
         if (!bind<F>(side, r)) s.binding_failed = true;
         return;
     }
@@ -157,7 +157,7 @@ template <class F> void saved(Shared& s, const char* path, bool measured, u32 by
     if (!same(k, s.key)) {
         s.move_on_rename = s.temporary;
         s.temporary = false;
-        copy(s.renamed_from, s.key, key_bytes);
+        if (!s.renamed_from[0]) copy(s.renamed_from, s.key, key_bytes);
         copy(s.key, k, key_bytes);
         F::barrier();
         s.renames = s.renames + 1;

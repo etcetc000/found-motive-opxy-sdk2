@@ -41,7 +41,7 @@ keeps its file. The set (`sets/<key>.set`: slot, frames, bars, tempo, playing or
 muted, file name per loop) is written to a temporary file and renamed. When the
 project loads again the set is read and installed by the same worker jobs.
 
-Host test: `c++ -std=c++11 -O2 -I <open-xy>/sdk/include tests/looper.cpp && ./a.out`
+Host test: `c++ -std=c++17 -O2 -I <open-xy>/sdk/include tests/looper.cpp && ./a.out`
 
 ## History
 
