@@ -80,12 +80,17 @@ including hidden files, and the project files together.
 
 Keep Kit 056 available. Use it to record a reference mix and note the instrument,
 effect and player on each track. The SDK 2 drafts still need device tests.
+Do not migrate original projects with these drafts.
 
 1. Back up the entire projects folder, both firmware layouts, presets, samples
    and recordings. Keep each `song.xy` with `song.oxy` and `song@players.oxy`
    if present. For Looper, also keep `workspace.fml` and the entire
    `samples/user/looper` folder. Preserve relative paths. Renaming a project
-   can change which loop set it opens.
+   can change which loop set it opens. The USB file view can hide files.
+   Verify the backup includes the original loop sets (`.set`), WAVs,
+   recovery files and hidden files, including `.keep` if present. Check
+   for `projects/workspace.fml` if you recorded in the workspace. Stop if
+   you cannot verify the backup.
 2. Run `python sdk.py project check "path/to/song.xy"` from Open-XY on a
    backup copy. The command checks companion data against the project bytes.
    A machine listed there was available in the saving firmware. The list
@@ -107,8 +112,9 @@ effect and player on each track. The SDK 2 drafts still need device tests.
      Per-degree overrides clear on reload.
    - **Looper** needs the matching Looper Screen. Verify audio in all
      recorded slots. Use a new, unused project name for Save As. If the
-     workspace binding fails, keep the WAVs and reopen the original named
-     project from the backup.
+     workspace binding fails, reopen a copy of the original named project
+     at its original relative path. For an unnamed workspace, keep the set
+     and WAV files for manual recovery.
 
 5. Compare sequence timing, automation, samples and sound with the reference.
    Keep the original backup after you save the copy.
