@@ -56,5 +56,6 @@ Cloud is original code (MIT) for etcetc000's Open-XY SDK, whose credits and lice
 
 The SDK 2 build reserves 27 sample voice slots. This covers the documented
 stock wrapper indices 0 through 26. It does not change the number of
-grains or harmony voices within a note. On a profiling build, check the
-voice refusal counter during pad rolls, note stealing and browser previews.
+grains or harmony voices within a note. An unexpected higher
+index gets a silent voice. Check the refusal counter with a debugger or
+custom diagnostic during pad rolls, note stealing and browser previews.
