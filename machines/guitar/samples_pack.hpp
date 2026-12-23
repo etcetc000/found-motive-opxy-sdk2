@@ -1,7 +1,7 @@
-// SDK 2 repack of the Kit 028 samples. The archived tools/kit028_guitar_pack.py
+// SDK 2 repack of the Kit 028 samples. The archived tools/generators/kit028_guitar_pack.py
 // emits SDK 1 code. Keep its PCM data. For each pair of kShift values, store
 // the first in the low nibble and the second in the high nibble of kShiftPairs.
-// Source: tools/kit018_guitar.py, Martin HD28 Vintage samples by
+// Source: tools/generators/kit018_guitar.py, Martin HD28 Vintage samples by
 // Jeff Learman (Discord SFZ GM Bank, CC0 1.0). Do not edit.
 #pragma once
 #include <opxy/types.hpp>
