@@ -86,6 +86,9 @@ inline void control_load(ControlState& state, const u8* data, u32 bytes) {
         default_song(state.song);
     }
     state.saved = kSaved;
+    // The SDK resets the controller before it supplies the new song.
+    // Recompute the stopped preview with the seed that just loaded.
+    state.take = take_of(state.song.seed, 0, 0);
     state.dirty = 1;
 }
 
