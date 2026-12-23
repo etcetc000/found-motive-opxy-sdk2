@@ -45,7 +45,7 @@ Pop, Night and Jazz.
 
 Use Open-XY SDK 2 with held controller notes (Open-XY #886).
 This port uses the ID `fmconductor` to avoid a collision with another controller.
-It sends live notes to tracks 1?8. It cannot share Aux 4 with CV or Field Tape.
+It sends live notes to tracks 1 to 8. It cannot share Aux 4 with CV or Field Tape.
 
 Keep your Kit 056 firmware and projects. Test a copy on a build with compatible
 machine assignments. Do not map an old save to another controller named conductor.
@@ -71,6 +71,7 @@ XY_FONT=/path/to/UniversNextPro-Light.ttf python tools/screens/screens.py --sdk 
 - `tools/screens/`: renders the pages from the control and display code.
 
 The engine is silent: Conductor plays other tracks' machines. The screenshots
+use Chrome (set CHROME to the browser executable outside macOS) and
 need the OP-XY's screen font, which is never committed here.
 
 ## Limits

@@ -16,7 +16,8 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # (file, page, selected lane): M3 shows the arp.
 PAGES = [("m1", 0, 0), ("m2", 1, 0), ("m3", 2, 4), ("m4", 3, 2)]
 
@@ -54,7 +55,7 @@ def frame_svg(art, dump):
 def screenshot(html_path, png_path, width, height):
     subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--allow-file-access-from-files", "--hide-scrollbars",
                     "--force-device-scale-factor=2", f"--window-size={width},{height}",
-                    f"--screenshot={png_path}", html_path.as_uri()], check=True, capture_output=True)
+                    f"--screenshot={png_path}", html_path.as_uri()], check=True, timeout=60, creationflags=FLAGS, capture_output=True)
 
 
 def main():
@@ -72,11 +73,11 @@ def main():
     docs.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
-        binary = tmp / "render"
+        binary = tmp / ("render.exe" if os.name == "nt" else "render")
         subprocess.run([args.cxx, "-std=c++17", "-DOPXY_SDK_V2=1", "-O1", "-I", str(pathlib.Path(args.sdk) / "sdk/include"), "-I", str(ROOT),
-                        str(ROOT / "tools/screens/render.cpp"), "-o", str(binary)], check=True)
+                        str(ROOT / "tools/screens/render.cpp"), "-o", str(binary)], check=True, timeout=60, creationflags=FLAGS)
         for name, page, lane in PAGES:
-            dump = subprocess.run([str(binary), str(page), str(lane)], check=True, capture_output=True, text=True).stdout
+            dump = subprocess.run([str(binary), str(page), str(lane)], check=True, timeout=60, creationflags=FLAGS, capture_output=True, text=True).stdout
             html = tmp / f"{name}.html"
             html.write_text(f'<!doctype html><meta charset="utf-8"><style>{style}</style>{frame_svg(art, dump)}')
             screenshot(html, docs / f"{name}.png", 480, 220)
