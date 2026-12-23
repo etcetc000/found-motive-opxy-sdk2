@@ -49,7 +49,12 @@ It sends live notes to tracks 1 to 8. It cannot share Aux 4 with CV or Field Tap
 
 Keep your Kit 056 firmware and projects. Test a copy on a build with compatible
 machine assignments. Do not map an old save to another controller named conductor.
-The controller keeps the CND4 data layout and reads CND2 saves. A change of ID or
+The controller keeps the CND4 data layout and reads CND2 and CND3 saves.
+Kit 056 declared 188 bytes for the 200-byte CND4 record. Its save callback
+returned zero when it received that limit. If your song is still open, record
+the lane settings, routes, seed and drum keys before leaving the project.
+You must recreate any missing data. This limit affects the extra song data,
+not the eight stock track controls. A change of ID or
 slot can prevent the firmware from sending the saved data to the controller.
 Check all eight routes, mute states and drum assignments before you save.
 
@@ -59,6 +64,8 @@ Run these commands from machines/conductor with both checkouts side by side.
 
 ```sh
 python ../../../open-xy/sdk.py test --machine .
+# After a native build, check its generated project callbacks.
+python tests/check_save.py BUILD_DIRECTORY ../../../open-xy
 python tools/artwork.py   # after changing a node's shape or slot
 XY_FONT=/path/to/UniversNextPro-Light.ttf python tools/screens/screens.py --sdk ../../../open-xy   # docs/ screenshots
 ```

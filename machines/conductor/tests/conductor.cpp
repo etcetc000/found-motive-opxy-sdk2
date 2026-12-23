@@ -363,8 +363,12 @@ static void controlling() {
     playing_pages();
 
     // Save and load.
-    static u8 data[1024];
+    // The native adapter supplies the savedBytes limit from definition.json.
+    constexpr u32 capacity = 200;
+    static_assert(4 + sizeof(Song) == capacity, "Check the CND4 format and savedBytes");
+    static u8 data[capacity];
     state.song.seed = 1234;
+    check(control_save(state, data, capacity - 1) == 0, "a short buffer cannot save a partial song");
     const u32 bytes = control_save(state, data, sizeof data);
     check(bytes == 4 + sizeof(Song), "the song saves whole");
     static ControlState loaded;
