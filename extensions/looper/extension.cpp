@@ -291,7 +291,7 @@ bool keep_names(const ::looper::SetFile& set) {
 char copy_from[::looper::key_bytes], copy_to[::looper::key_bytes];
 bool copy_pending, copy_failed, no_manifest;
 volatile bool copy_done;
-bool copy_ok, copy_allow_empty, copied_empty;
+bool copy_ok, copy_allow_empty, copied_empty, copy_conflict;
 u32 copy_posted, copy_ticket;
 bool move_unnamed;
 void copy_set_job(u32 ticket) {
@@ -301,6 +301,15 @@ void copy_set_job(u32 ticket) {
     char from[96], to[96];
     ::looper::set_path(from, sizeof from, copy_from);
     ::looper::set_path(to, sizeof to, copy_to);
+    // A stock Save As cannot authorize overwriting a separate loop set.
+    char backup[104];
+    ::looper::append(backup, sizeof backup, ::looper::append(backup, sizeof backup, 0, to), ".bak");
+    copy_conflict = worker::fileExists(to) || worker::fileExists(backup);
+    if (copy_conflict) {
+        worker::barrier();
+        copy_done = true;
+        return;
+    }
     ::looper::SetFile set;
     u32 n = 0;
     if (::looper::recover_metadata<Pool>(from)) {
@@ -421,7 +430,7 @@ void project_tick(u32 now) {
                 }
             }
         } else {
-            looper_io::popup("loops: Save As failed, retry");
+            looper_io::popup(copy_conflict ? "loops: use a new name" : "loops: Save As failed, retry");
             copy_failed = true;
             // Keep the source available for another named save. Do not rebind
             // a new project that opened while the worker was copying.

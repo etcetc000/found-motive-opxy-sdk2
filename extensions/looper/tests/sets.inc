@@ -227,6 +227,34 @@ void first_save_as(bool reopen) {
            "Save As before first recording permits a loop save");
 }
 
+void occupied_destination(bool backup) {
+    card_with_projects();
+    power_cycle();
+    Gui g;
+    open_project(g, "/projects/existing.xy");
+    g.play();
+    g.blocks(300);
+    EXPECT(record(g, 0, 0) && minus(g) == "saved 1 loop", "prepare an existing destination");
+    const std::string target = kFolder + "sets/" + lp::shared().key + ".set";
+    const auto saved = fake::files.at(target);
+    open_project(g, "/projects/empty.xy");
+    settle(g);
+    g.blocks(300);
+    const std::string source = lp::shared().key;
+    if (backup) {
+        fake::files[target + ".bak"] = saved;
+        fake::files.erase(target);
+    }
+    hook_save("/projects/existing.xy");
+    g.blocks(300);
+    EXPECT(X::looper::copy_failed && source == lp::shared().key &&
+           fake::files.at(target + (backup ? ".bak" : "")) == saved,
+           "empty Save As cannot inherit or overwrite an existing set or backup");
+    hook_save("/projects/unused.xy");
+    g.blocks(300);
+    EXPECT(!X::looper::copy_failed && source != lp::shared().key, "a new destination clears the conflict");
+}
+
 void transient_missing_set() {
     card_with_projects();
     power_cycle();
@@ -664,6 +692,8 @@ void run_all() {
     project_switches();
     first_save_as(false);
     first_save_as(true);
+    occupied_destination(false);
+    occupied_destination(true);
     transient_missing_set();
     new_project_and_rename();
     damaged_files();
