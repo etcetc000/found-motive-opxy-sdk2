@@ -146,6 +146,7 @@
     "chokeSameKey": 1,
     "padSettings": 1,
     "drumControls": 1,
+    "padReleaseMask": 10,
     "extraShiftPresses": 1
   },
   "savedOrder": {

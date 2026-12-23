@@ -9,7 +9,7 @@ This is a recorded-pad effect. It is not live auto-tune.
 | Encoder | Plain | Shift |
 | --- | --- | --- |
 | 1 | Pitch in ten-cent steps. Press resets | Turn for reverse. Press to toggle Freeze |
-| 2 | Turn for start trim | Turn: key. Press: strength Open, Subtle, Medium, Hard |
+| 2 | Turn for start trim. Press to toggle Freeze | Turn: key. Press: strength Open, Subtle, Medium, Hard |
 | 3 | Stock end trim | Turn: scale Major, Minor, Chrom. Press: harmony 0, 1, 2 |
 | 4 | Turn for play mode. Press to toggle Freeze | Turn: stock volume. Press: formant preset 0, +3, +6, -6, -3 |
 
@@ -55,6 +55,7 @@ pad decoder accepts the legacy layouts.
 
 This draft needs Open-XY #885, #889, #891 and #892. The worker replaces
 the Kit 056 GUI render hook. A frozen pad now needs a page visit to start
-its render after loading. Continuous progress without edits and plain
-encoder 2 and 4 clicks still need device input and display work. Use
-Shift + encoder 1 for the freeze toggle during development.
+its render after loading. Encoder 2 and 4 clicks take effect on release. Hold the switch for at
+least one GUI frame. A turn or Shift cancels the plain click. Continuous
+progress without edits still needs display work. Verify both click paths
+on hardware before relying on them.
