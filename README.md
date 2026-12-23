@@ -101,8 +101,14 @@ Do not migrate original projects with these drafts.
    python tools/check_kit056.py ../open-xy backup/song.xy sdk2-build --original backup/layout.json
    ```
 
-   Use a trusted SDK 2 checkout. Keep the destination `layout.json` and
-   `verification.json` from the same build together in `sdk2-build`.
+   Use a trusted SDK 2 checkout. Select the full native build folder.
+   The checker compares the firmware, compile report, module and ELF
+   file with the manifest. A saved player state always requires review.
+   The layout does not specify which formats and sizes a player can load.
+   The SDK 2 Scale Chord port declares no project state storage.
+   The checker compares the numbers in `layout.json` with the compiled module.
+   With only `layout.json` and `verification.json`, the comparison is
+   provisional and returns code 1. Do not rely on unverified numbers.
    The layout can reserve numbers for machines absent from the build.
    The checker uses the verification report to exclude them. It reads the
    companion and leaves all files unchanged. It cannot identify active
