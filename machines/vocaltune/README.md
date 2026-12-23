@@ -59,3 +59,10 @@ its render after loading. Encoder 2 and 4 clicks take effect on release. Hold th
 least one GUI frame. A turn or Shift cancels the plain click. Continuous
 progress without edits still needs display work. Verify both click paths
 on hardware before relying on them.
+
+## Voice allocation
+
+The SDK 2 build reserves 27 sample voice slots. This covers the documented
+stock wrapper indices 0 through 26. It does not change the number of
+grains or harmony voices within a note. On a profiling build, check the
+voice refusal counter during pad rolls, note stealing and browser previews.
