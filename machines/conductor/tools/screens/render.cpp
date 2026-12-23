@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
-using namespace conductor;
+using namespace fmconductor;
 
 static i32 words_out[opxy::control::display_words];
 extern "C" u32 sdk_control_copies(u32) { return 1; }
@@ -21,13 +21,14 @@ static opxy::control::Input input;
 static opxy::control::Overlay overlay;
 static ControlState control_state;
 static DisplayState display_state;
-static conductor::Frame frame;
+static fmconductor::Frame frame;
 
 static void tick(u32 ticks96) {
     std::memset(&overlay, 0, sizeof overlay);
     input.transport.ticks96 = ticks96;
     input.transport.playing = 1;
-    control(control_state, input, overlay);
+    opxy::track_control::Overlay out{overlay, {false, true, false}};
+    control(control_state, opxy::track_control::Input{input}, out);
     std::memcpy(words_out, overlay.display, sizeof words_out);
     input.page_key = 0;
 }
@@ -55,13 +56,13 @@ int main(int argc, char** argv) {
     in.reduced_motion = 1;
     in.elapsed = 34;
     display_reset(display_state);
-    for (int f = 0; f < 3; ++f) display(display_state, in, frame);
+    for (int f = 0; f < 3; ++f) display(display_state, opxy::SynthScreenInput{in, false, {}, {}, {}}, frame);
 
-    for (u32 i = 0; i < conductor::Frame::node_count; ++i) {
+    for (u32 i = 0; i < fmconductor::Frame::node_count; ++i) {
         const opxy::draw::Node& n = frame.nodes[i];
-        std::printf("n %u %d %d %d %u %u\n", i, n.x, n.y, n.scale, n.shade, n.paint);
+        std::printf("n %u %d %d %d %u %u\n", i, n.x, n.y, n.scale, n.shade, static_cast<unsigned>(n.paint));
     }
-    for (u32 i = 0; i < conductor::Frame::text_count; ++i) {
+    for (u32 i = 0; i < fmconductor::Frame::text_count; ++i) {
         const opxy::draw::Text& t = frame.texts[i];
         std::printf("t %u %d %d %s\n", i, t.x, t.y, t.chars);
     }

@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
-using namespace conductor;
+using namespace fmconductor;
 
 static int failures = 0;
 static void check(bool ok, const char* what) {
@@ -212,7 +212,8 @@ static void tick(u32 ticks96, bool playing) {
     std::memset(&overlay, 0, sizeof overlay);
     input.transport.ticks96 = ticks96;
     input.transport.playing = playing;
-    control(state, input, overlay);
+    opxy::track_control::Overlay out{overlay, {false, true, false}};
+    control(state, opxy::track_control::Input{input}, out);
     input.page_key = 0;
     input.turn_count = 0;
 }

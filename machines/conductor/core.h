@@ -1,7 +1,7 @@
 #pragma once
-#include <opxy/audio.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
 
-namespace conductor {
+namespace fmconductor {
 // Conductor makes no sound of its own: it plays the instrument tracks.
 struct Voice { opxy::u32 unused; };
 struct Shared {};

@@ -1,8 +1,8 @@
-#include <opxy/track_control.hpp>
+#include <opxy/track_control/TrackControl.hpp>
 #include "generator.h"
 #include "words.h"
 
-namespace conductor {
+namespace fmconductor {
 // Conductor plays an endless lofi stream on instrument tracks 1..8 from aux
 // track 12 (CV). M1 is its eight saved controls; M2..M4 are its own pages,
 // whose encoders it takes. Shift + encoders 1..4: reroll, freeze, next song,
@@ -203,13 +203,15 @@ inline bool repeated(ControlState& state, u32 key, u32 tick, u32 tick_us) {
 }
 
 const u32 kTestTrack = 3, kTestPitch = 60, kTestVelocity = 100, kTestUs = 4000000, kTestBars = 3;
-inline void play(ControlState& state, u32 index, u32 at_tick, u32 tick_us, opxy::control::Overlay& overlay) {
+inline void play(ControlState& state, u32 index, u32 at_tick, u32 tick_us, opxy::track_control::Overlay& overlay) {
     const Event& e = state.current.events[index];
     const Lane& lane = state.song.lanes[e.lane];
     if (lane.route[kMute]) return;
     const u32 target = static_cast<u32>(lane.route[kTargetSlot]);
     // The test note has t4 to itself.
     if (test_note(state.song) && target == kTestTrack) return;
+    const auto destination = opxy::hardware::InstrumentTrack::fromNumber(target + 1);
+    if (!destination.hasValue()) return;
     const u32 us = e.length * tick_us;
     // Kit 043: drums and perc strike every hit through kit 036's exact call
     // (gate 0x7fffffff:0, flags 0, source 1); keys
@@ -225,7 +227,7 @@ inline void play(ControlState& state, u32 index, u32 at_tick, u32 tick_us, opxy:
         const u32 gate = drum_gate_us(state, index, tick_us);
         // Kit 055 port: the current SDK has one note start (held); the kit
         // 036 to 046 start modes are gone, so the drum call option is unused.
-        opxy::control::play(overlay, target, key, e.velocity, gate);
+        overlay.play(destination.value(), key, e.velocity, gate);
         state.flash_us[e.lane] = kFlashUs;
         return;
     }
@@ -233,13 +235,13 @@ inline void play(ControlState& state, u32 index, u32 at_tick, u32 tick_us, opxy:
     // Kit 056: every lane but drums and perc (above, unchanged) starts as a held
     // key (play_held), as kit 048's default start did, so keys, chords, pads,
     // bass and leads sustain their full length instead of stock's short gate.
-    opxy::control::play_held(overlay, target, e.pitch, e.velocity,
+    overlay.playHeld(destination.value(), e.pitch, e.velocity,
                              us < opxy::control::longest_note_us ? us : opxy::control::longest_note_us);
     state.flash_us[e.lane] = kFlashUs;
 }
 
 // Plays every note whose tick has come since the last call.
-inline void advance(ControlState& state, const opxy::Transport& transport, opxy::control::Overlay& overlay) {
+inline void advance(ControlState& state, const opxy::Transport& transport, opxy::track_control::Overlay& overlay) {
     const u32 now = transport.ticks96;
     if (!transport.playing) {
         state.playing = 0;
@@ -264,7 +266,7 @@ inline void advance(ControlState& state, const opxy::Transport& transport, opxy:
         // Kit 039 diagnostic: one 4 s note on t4 every third bar, in the
         // chosen start mode, to time by ear (or a stopwatch) on the device.
         if (test_note(state.song) && start >= state.next_tick && start <= end && (bar - state.origin) % kTestBars == 0)
-            opxy::control::play(overlay, kTestTrack, kTestPitch, kTestVelocity, kTestUs);
+            overlay.play(opxy::hardware::InstrumentTrack::fromNumber(kTestTrack + 1).value(), kTestPitch, kTestVelocity, kTestUs);
         for (u32 i = 0; i < state.current.count; ++i) {
             const u32 t = start + state.current.events[i].tick;
             if (t >= state.next_tick && t <= end) play(state, i, t, tick_us, overlay);
@@ -273,36 +275,36 @@ inline void advance(ControlState& state, const opxy::Transport& transport, opxy:
     }
 }
 
-inline void control(ControlState& state, const opxy::control::Input& input, opxy::control::Overlay& overlay) {
+inline void control(ControlState& state, const opxy::track_control::Input& input, opxy::track_control::Overlay& overlay) {
     Globals globals;
     bool changed = false;
     for (u32 i = 0; i < kGlobals; ++i) {
-        globals.v[i] = global_value(i, input.values[input.track][i]);
+        globals.v[i] = global_value(i, input.value(input.track(), opxy::hardware::TrackWord::fromIndex(i).value()));
         changed = changed || globals.v[i] != state.globals.v[i];
     }
     if (changed) {
         state.globals = globals;
         state.dirty = 1;
     }
-    if (input.page_key >= 1 && input.page_key <= kPages) state.page = static_cast<u8>(input.page_key - 1);
-    state.clock_us += input.elapsed_us;
-    for (u32 i = 0; i < input.turn_count; ++i) turn(state, input.turns[i].slot, input.turns[i].direction, input.shift != 0);
+    if (input.pageKey() >= 1 && input.pageKey() <= kPages) state.page = static_cast<u8>(input.pageKey() - 1);
+    state.clock_us += input.elapsedMicroseconds();
+    for (u32 i = 0; i < input.turns().size(); ++i) turn(state, input.turns()[i].slot, input.turns()[i].direction, input.isShiftHeld() != 0);
     for (u32 l = 0; l < kLanes; ++l)
-        state.flash_us[l] = state.flash_us[l] > input.elapsed_us ? state.flash_us[l] - input.elapsed_us : 0;
+        state.flash_us[l] = state.flash_us[l] > input.elapsedMicroseconds() ? state.flash_us[l] - input.elapsedMicroseconds() : 0;
 
-    advance(state, input.transport, overlay);
+    advance(state, input.transport(), overlay);
     // Stopped, the song waits at its start whatever the transport's ticks
     // read, so nothing moves or evolves until play.
-    const Position at = {input.transport.playing ? input.transport.ticks96 : 0u, input.transport.playing != 0};
-    if (input.transport.playing) ensure(state, static_cast<i32>(at.tick / kBarTicks) - state.origin, input.transport.bpm_x10);
-    else ensure(state, 0, input.transport.bpm_x10);
-    overlay.own_turns = state.page != kConduct || input.shift;
+    const Position at = {input.transport().playing ? input.transport().ticks96 : 0u, input.transport().playing != 0};
+    if (input.transport().playing) ensure(state, static_cast<i32>(at.tick / kBarTicks) - state.origin, input.transport().bpm_x10);
+    else ensure(state, 0, input.transport().bpm_x10);
+    overlay.captureTurns(state.page != kConduct || input.isShiftHeld());
 
     Words w;
-    words(state.song, state.page, state.lane, state.current, state.bar, at, input.shift != 0, state.flash_us,
+    words(state.song, state.page, state.lane, state.current, state.bar, at, input.isShiftHeld() != 0, state.flash_us,
           state.globals, state.take, w);
     // Kit 055 port: the kit 040 note stats diagnostic needs SDK fields that
     // the current SDK does not have, so it is left out.
-    for (u32 i = 0; i < kWords; ++i) overlay.display[i] = static_cast<i32>(w.v[i]);
+    for (u32 i = 0; i < kWords; ++i) overlay.display()[i] = static_cast<i32>(w.v[i]);
 }
 }

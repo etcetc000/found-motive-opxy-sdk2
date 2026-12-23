@@ -1,7 +1,7 @@
 #pragma once
-#include <opxy/page_header.hpp>
+#include <opxy/ui/PageHeader.hpp>
 
-namespace conductor {
+namespace fmconductor {
 // Matches resources.display in definition.json: paths, points, nodes, texts, palette.
 using Frame = opxy::draw::Frame<0, 0, 234, 32, 16>;
 struct DisplayState {
