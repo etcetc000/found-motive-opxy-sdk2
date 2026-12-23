@@ -1,0 +1,42 @@
+MIT License
+
+Copyright (c) 2026 Kieran Walter Sundaram / Found Motive
+Copyright (c) 2026 Open-XY contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Sample credits
+
+Martin HD28 Vintage acoustic guitar samples (MartinGM2_*.wav), recorded and
+released by Jeff Learman as part of the Discord SFZ GM Bank, instrument 026
+"Acoustic Guitar (steel)". Source: https://github.com/kinwie/Discord-SFZ-GM-Bank
+pinned revision 05d5ed8befa042fd9d99a6d159dfc3673d3f8edc.
+The instrument's .sfz header states: "License: Creative Commons CC0".
+
+CC0 1.0 Universal (Public Domain Dedication):
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+The person who associated a work with this deed has dedicated the work to the
+public domain by waiving all of his or her rights to the work worldwide under
+copyright law, including all related and neighboring rights, to the extent
+allowed by law. You can copy, modify, distribute and perform the work, even for
+commercial purposes, all without asking permission.
+
+Used in Open-XY kit 016 "Guitar" (machines/guitar), trimmed, retuned per note,
+resampled and re-encoded by tools/kit016_guitar.py. Credit (not required):
+Jeff Learman, Martin HD28 samples, Discord SFZ GM Bank.
