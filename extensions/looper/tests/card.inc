@@ -96,7 +96,7 @@ void run_all() {
         const u32 c0 = m::gui()[0];
         for (u32 k = 0; k < 600 * 30; ++k) {   // GUI ticks only, 20 s
             fake::ms += 1;
-            if (k % 30 == 0) { fake::gui_publish(); X::looper::input_tick(); fake::run(true); }
+            if (k % 30 == 0) { X::looper::input_tick(); fake::run(true); }
         }
         const u32 c1 = m::gui()[0];
         for (u32 k = 0; k < 100; ++k) { fake::ms += 20; X::looper::input_tick(); fake::run(true); }

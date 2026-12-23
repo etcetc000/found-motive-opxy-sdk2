@@ -1,12 +1,27 @@
-# Looper 004i test (Found Motive, private)
+# Found Motive Looper for SDK 2
 
-Four stereo loops on the OP-XY's Aux 5 input, all locked to the project tempo
-and bar grid, each with Looper 002's one-button Boss logic, and a save of the
-selected loop as a WAV file. Built on open-xy staging 487db4cc (SDK #424
-live_input, merged via #627) plus the Found Motive patch
-(`sdk-patch-over-staging-487db4cc.diff`): the button, transport, bank rows, a
-second button source, the sample pool for live input, and (003b) a command bit,
-a GUI tick, popups and card file calls for live input.
+Four stereo loops share the Aux 5 input and follow the project tempo.
+Use the matching Looper Screen machine for the four-ring display.
+This port needs the SDK 2 extension services. Do not apply the Kit 056 SDK patch.
+
+## Project recovery
+
+Back up the projects folder and the complete `samples/user/looper` folder
+together before migration. Keep the original paths. A named project derives
+its loop set key from its relative path. An unchanged workspace can reopen
+its set when the length and checksum in `workspace.fml` match.
+
+If **loops: check workspace** appears, the recorder leaves the unverified
+set on the card. Open the original named project from the backup to load
+its loops. If the old project had no name, keep its set and the corresponding
+WAV files for manual recovery. A legacy reference without a checksum cannot
+prove ownership. Recording in a replacement workspace must not change the old set.
+
+A save writes a temporary file first. A failed close or rename stops publication.
+If power fails during a set replacement, the next load can restore the previous
+manifest from its `.bak` file. Keep that file with the recordings.
+
+## Implementation
 
 - `engine.hpp`: slots, bar grid, takes, overdub, undo, memory handoff, save.
 - `limiter.hpp`: soft ceilings (from kit 019).
@@ -104,10 +119,7 @@ Host test: `c++ -std=c++11 -O2 -I <open-xy>/sdk/include tests/looper.cpp && ./a.
   1 and 4). E2: the selected loop's length row, now 1/2 bar, 1, 2, 4, 8, 16 (the Aux 5
   bars row too): it sets the next take; a recorded loop keeps its length (the popup
   says both, "loop 2: 2 bars, next 4"). E3: right reverse, left forward. E4: the
-  selected loop's level (the Aux 5 level row, smoothed as before). The SDK patch adds
-  `sdk_fm_engine_turn` (a hook stock's engine-page turn handling offers each turn to
-  first; null without the looper, so other builds are unchanged), `step_row` and
-  `set_banked`. A turn while any encoder is held down is ignored and that encoder's
+  selected loop's level (the Aux 5 level row, smoothed as before). The SDK supplies banked choices through `step_row` and `set_banked`. A turn while any encoder is held down is ignored and that encoder's
   2 s hold no longer fires, so turns never press.
   1/2 bar: a take of half a bar from any downbeat; on the grid it goes round twice a
   bar; its WAV is named `...-1_2bar-...` and its set entry says 1 bar (older versions

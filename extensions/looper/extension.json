@@ -2,8 +2,14 @@
   "id": "looper",
   "name": "Looper",
   "description": "Found Motive looper on Aux 5: four stereo loops locked to the bars, one-button record, overdub, stop, undo, clear, saved with the project.",
-  "note": "Kit 055 (looper 004i): E1 to E4 press and turn on the Looper screen. Aux 5 monitoring on.",
-  "claims": ["metronome_checkpoint"],
-  "actions": ["notify"],
-  "live_input": {"controls": true, "button": 4, "bank": {"row": 0, "rows": [1, 2]}, "tick": true}
+  "note": "Enable Aux 5 monitoring. Use the matching Looper Screen for encoder controls.",
+  "claims": [
+    "metronome_checkpoint"
+  ],
+  "actions": [
+    "notify"
+  ],
+  "live_input": {
+    "controls": true
+  }
 }

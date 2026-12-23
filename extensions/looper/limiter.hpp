@@ -1,6 +1,6 @@
 #pragma once
 // Soft ceilings, in integer math only (adapted from Found Motive kit 019 loud.hpp).
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 namespace looper { namespace limit {
 using opxy::i32;

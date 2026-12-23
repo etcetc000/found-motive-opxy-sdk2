@@ -5,7 +5,7 @@
 namespace hard {
 namespace X = opxy::extensions;
 struct Gui {
-    live_input::Parameters p = {};
+    ::looper::messages::Input p = {};
     long long frames = 0, play_frame = -1, tick_offset = 0;
     u32 bpm = 900;
     std::vector<u32> unused;
@@ -17,6 +17,7 @@ struct Gui {
     Gui() {
         p.choices[0] = 0; p.choices[1] = 2; p.choices[2] = 15; p.choices[3] = 15; p.choices[4] = 2; p.choices[5] = 0; p.choices[6] = 1;
         ms0 = fake::ms + 100000;
+        in_flight = X::looper::input_controls.message(p.choices, 0);
     }
     long long ticks() const {
         return play_frame < 0 ? tick_offset : tick_offset + (frames - play_frame) * bpm * 96 / (600LL * 44100);
@@ -26,14 +27,12 @@ struct Gui {
         fake::gui_bpm = bpm;
         if (++k_gui % 3 == 0) {
             fake::gui_ticks = static_cast<u32>(ticks());
-            fake::gui_publish();
             X::looper::input_tick();
         }
-        p.side = in_flight;
-        in_flight = fake::side_on ? 0x80000000u | fake::side_value : 0;
-        p.transport = Transport{0, 0, false};
-        p.command = fake::command_bit;
-        X::looper::prepare_input(p);
+        live_input::Parameters packet{};
+        packet.performance = in_flight;
+        in_flight = X::looper::input_controls.message(p.choices, 0);
+        X::looper::prepare_input(packet);
         for (u32 i = 0; i < 128; ++i) buf[i] = sound ? vl(frames + i / 2) * 128 : 0;
         X::looper::process_input(buf);
         if (!sound) for (u32 i = 0; i < 128; ++i) peak = std::max(peak, std::fabs(static_cast<double>(buf[i])));
@@ -44,7 +43,7 @@ struct Gui {
     void blocks(u32 n) { for (u32 k = 0; k < n; ++k) block(); }
     void play(long long from_ticks = 0) { fake::gui_playing = true; play_frame = frames; tick_offset = from_ticks; }
     void stop() { tick_offset = ticks(); fake::gui_playing = false; play_frame = -1; }
-    void press() { p.presses = (p.presses + 1) & 7u; p.held = 1; blocks(60); p.held = 0; blocks(2); }
+    void press() { fake::sender.button(true); blocks(60); fake::sender.button(false); blocks(2); }
     const Slot& slot(u32 i) const { return X::looper::engine.slot(i); }
     template <class F> bool until(F done, u32 max_blocks) { for (u32 k = 0; k < max_blocks; ++k) { if (done()) return true; block(); } return done(); }
 };

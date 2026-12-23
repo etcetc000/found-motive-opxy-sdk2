@@ -151,7 +151,7 @@ void save_as_then_switch() {
     Gui g;
     hook_load(kWorkspace);
     g.blocks(300);
-    open_project(g, "/projects/song.xy");
+    open_project(g, "/projects/new-song.xy");
     const std::string song = key_now();
     g.play();
     g.blocks(200);
@@ -172,7 +172,7 @@ void save_as_then_switch() {
     settle(g);
     EXPECT(fake::files[set_of(song)] == song_set && name_in(song2, 0) != w0 && fake::files.count(kFolder + w0),
            "004f: the autosave went to song2; song's set and its WAV are untouched (shared, so kept)");
-    open_project(g, "/projects/song.xy");
+    open_project(g, "/projects/new-song.xy");
     EXPECT(load_answer(g) == "loops loaded (2)", "004f: song still opens whole");
     settle(g);
     // A second Save As of the same set adds no duplicate names.
