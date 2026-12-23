@@ -38,7 +38,6 @@ void pair(Frame::path_type& path, const DisplayState& s, u32 a, i32 mode10, bool
 }
 
 inline void display_reset(DisplayState& state) {
-    state.notes.reset();
     state.serial = state.track = state.initialized = 0;
     state.key = 1;
     state.next = 0;
@@ -46,24 +45,23 @@ inline void display_reset(DisplayState& state) {
     for (u32 i = 0; i < 8; ++i) { state.amp[i] = 0; state.phase[i] = i * 450u; state.hit[i] = 0; }
 }
 
-inline void display(DisplayState& state, const Input& input, Frame& frame) {
-    const i32 elapsed = clamp(input.elapsed, 0, 102);
-    state.notes.update(input);
-    if (!state.initialized || state.track != input.track) {
+inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
+    const i32 elapsed = clamp(input.elapsed(), 0, 102);
+    if (!state.initialized || state.track != input.track().firmwareIndex()) {
         for (u32 i = 0; i < 8; ++i) state.amp[i] = state.hit[i] = 0;
-        state.serial = input.note_serial;
+        state.serial = input.noteSerial();
     }
     state.initialized = 1;
-    state.track = input.track;
-    const bool held = input.held_notes && input.held_notes != notes_unavailable;
-    const bool still = input.reduced_motion != 0;
-    const i32 tone = frac10(input.slots[0]), decay = frac10(input.slots[1]);
-    const i32 chorus = frac10(input.slots[2]), level = frac10(input.slots[3]);
+    state.track = input.track().firmwareIndex();
+    const bool held = input.heldNotes().valueOr(0u) != 0;
+    const bool still = input.reducedMotion() != 0;
+    const i32 tone = frac10(input.slots()[0]), decay = frac10(input.slots()[1]);
+    const i32 chorus = frac10(input.slots()[2]), level = frac10(input.slots()[3]);
     const i32 reach = (3 * 1024 + level * 5) >> 0;  // Q10 units of swing: 3 to 8
     const i32 mode10 = 1024 + tone * 2;             // harmonic 1 to 3
-    if (input.note_serial != state.serial) {
-        u32 starts = input.note_serial - state.serial;
-        state.serial = input.note_serial;
+    if (input.noteSerial() != state.serial) {
+        u32 starts = input.noteSerial() - state.serial;
+        state.serial = input.noteSerial();
         if (starts > 4u) starts = 4u;
         for (u32 n = 0; n < starts; ++n) {
             const u32 s = kOrder[state.next % 8u];
@@ -97,12 +95,12 @@ inline void display(DisplayState& state, const Input& input, Frame& frame) {
     state.key = state.key + 1u ? state.key + 1u : 1u;
     for (u32 p = 0; p < 4; ++p) {
         frame.paths[p].key = state.key;
-        place(frame, p, 240 * unit, 102 * unit, 2 * unit, p & 1u ? 0 : 3, stroke);
+        place(frame, p, 240 * unit, 102 * unit, 2 * unit, p & 1u ? 0 : 3, Paint::stroke);
     }
     for (u32 i = 0; i < 8; ++i) {
         const i32 lift = state.hit[i] * state.hit[i] >> 10;
         place(frame, 4 + i, 240 * unit + column(i) * unit / 5, 186 * unit - lift * 14,
-              unit, lift > 300 ? 0 : held && state.amp[i] > 0 ? 2 : 1, lift > 300 ? fill_and_stroke : stroke);
+              unit, lift > 300 ? 0 : held && state.amp[i] > 0 ? 2 : 1, lift > 300 ? Paint::fill_and_stroke : Paint::stroke);
     }
 }
 }

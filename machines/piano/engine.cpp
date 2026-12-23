@@ -5,8 +5,7 @@
 #include "loud.hpp"
 
 namespace { const opxy::i32 kLoud_piano = loud::gain_q31(1.2589); }  // +2 dB
-#include <opxy/q31.hpp>
-#include <opxy/sine_pass.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Piano is original and sample free: a modal model of a struck stiff string.
 // Six stretched partials ring on two strings a few cents apart, the upper
@@ -73,11 +72,20 @@ opxy::i32 sine_fine(opxy::u32 phase) {
     return a + (((b - a) * f) >> 7);
 }
 
-// Kit 030: the pipelined Blackfin loop lives in SDK support (opxy/sine_pass.hpp).
-static_assert(kSineShift == opxy::sine_pass::shift && kSineQuarter == opxy::sine_pass::quarter, "table layout");
+// Kit 030 quadrature pass. Accumulate modulo 2^32 as in the original DSP loop.
+static_assert(sizeof(kSine) / sizeof(kSine[0]) >= (1u << (32 - kSineShift)) + kSineQuarter,
+              "The sine table must include the extra quarter cycle.");
 inline void pair_pass(opxy::i32* __restrict acc, opxy::u32 pa, opxy::u32 ia, opxy::i32 c, opxy::i32 dc,
                       opxy::i32 s, opxy::i32 ds) {
-    opxy::sine_pass::pair(acc, kSine, pa, ia, c, dc, s, ds);
+    for (unsigned i = 0; i < opxy::block_frames; ++i) {
+        pa += ia;
+        c = static_cast<opxy::i32>(static_cast<opxy::u32>(c) + dc);
+        s = static_cast<opxy::i32>(static_cast<opxy::u32>(s) + ds);
+        const auto* wave = kSine + (pa >> kSineShift);
+        const auto sum = static_cast<opxy::u32>(acc[i]) + opxy::q31::multiply(wave[0], c)
+                         + opxy::q31::multiply(wave[kSineQuarter], s);
+        acc[i] = static_cast<opxy::i32>(sum);
+    }
 }
 
 inline void initialize(Voice& voice, Shared&, opxy::u32) {
