@@ -112,6 +112,19 @@ double delay_swing(const Take& t, double hz, size_t from) {
 }
 
 int main() {
+    // The intermediate change can exceed one Q31 unit. The result must stay in range.
+    constexpr opxy::i32 low = -kFull - 1;
+    check("rising full-scale step", tapechar::blend(low, kFull, kFull) == kFull - 3);
+    check("falling full-scale step", tapechar::blend(kFull, low, kFull) == low + 1);
+    check("no change at zero", tapechar::blend(low, kFull, 0) == low);
+    {
+        tapechar::State drive{};
+        tapechar::initialize(drive);
+        opxy::i32 params[8] = {0, 0, kFull, 0, kFull};
+        opxy::i32 left[64] = {low}, right[64] = {kFull};
+        tapechar::process(drive, opxy::Buffer{words, kCount}, left, right, params);
+        check("drive keeps both polarities", left[0] > low && left[0] < 0 && right[0] > 0);
+    }
     // Knobs: wow, flutter, drive, dust, tone, dry. Neutral is the defaults.
     const opxy::i32 neutral[8] = {0, 0, 0, 0, kFull, 0, 0, 0};
     const size_t settle = 64 * 200;

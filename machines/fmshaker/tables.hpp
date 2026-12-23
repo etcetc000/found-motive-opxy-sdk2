@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 
 // Generated tables for Shaker (kit 009). MIT, copyright 2026 Open-XY contributors.
 namespace fmshaker {

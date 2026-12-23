@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 // Six modal partials. Amplitudes sum to 0.4 of full scale, shaped by a hammer
 // strike at one eighth of the string. MIT, copyright 2026 Open-XY contributors.
 namespace piano {

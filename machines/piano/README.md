@@ -1,6 +1,15 @@
 # Piano
 
-A sample-free piano synth for the OP-XY (engine 38, page 88), built with the Open-XY SDK by etcetc000. It is a modal model of a struck stiff string: six partials with the slight upward stretch of a real piano string, each ringing on two strings a few cents apart. Upper partials die faster than low ones, the second string decays at half the rate so the tail lingers like a piano's aftersound, and a short filtered noise gives the hammer. High notes fade sooner than low ones. The OP-XY's own envelope still shapes the release.
+## SDK 2 migration
+
+Kit 056 used engine 206 and page 88. SDK 2 assigns these at build time.
+Keep the original firmware and project. Check the layout before loading a copy.
+If the numbers differ, select FM Piano in a new project and restore your settings there.
+
+The portable quadrature loop uses the Kit 056 reference calculation. It replaces
+the Blackfin assembly helper. The earlier CPU figures below do not apply to this build.
+
+A sample-free piano synth for the OP-XY, built with the Open-XY SDK by etcetc000. It is a modal model of a struck stiff string: six partials with the slight upward stretch of a real piano string, each ringing on two strings a few cents apart. Upper partials die faster than low ones, the second string decays at half the rate so the tail lingers like a piano's aftersound, and a short filtered noise gives the hammer. High notes fade sooner than low ones. The OP-XY's own envelope still shapes the release.
 
 | Knob | Control | Effect |
 | --- | --- | --- |
@@ -21,6 +30,6 @@ Kit 008: velocity now scales level. Root cause (host side, in the builder): the 
 
 The voice is mono. Chorus gives width as beating between the strings rather than stereo spread.
 
-CPU: the host test estimates about 11,700 to 12,800 Blackfin instructions (host timing varies run to run) per voice block at the heaviest setting (aim 15,000). Kit 008 reordered the render (hammer pass first, then each partial pair with its phases and envelopes in registers) with bit-identical output. In the Blackfin simulator (tools/devsim/synth.sh) one voice went from 17,543 average / 20,061 worst cycles per block to 12,471 / 14,705, and the output hash (1841713762) is the same before and after, on host and simulator. Partials above Nyquist or faded out are skipped.
+Historical Kit 008 CPU results. The host test estimates about 11,700 to 12,800 Blackfin instructions (host timing varies run to run) per voice block at the heaviest setting (aim 15,000). Kit 008 reordered the render (hammer pass first, then each partial pair with its phases and envelopes in registers) with bit-identical output. In the Blackfin simulator (tools/devsim/synth.sh) one voice went from 17,543 average / 20,061 worst cycles per block to 12,471 / 14,705, and the output hash (1841713762) is the same before and after, on host and simulator. Partials above Nyquist or faded out are skipped.
 
 MIT, copyright 2026 Open-XY contributors.

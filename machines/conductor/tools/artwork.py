@@ -42,30 +42,30 @@ PALETTE = ["#000000", "#0D0D0D", "#141414", "#1C1C1C", "#262626", "#333333", "#4
 
 
 def rect(index, width, height, transform=PARKED, fill="#333333"):
-    return (f'<path id="conductor_node_{index}" transform="{transform}" '
+    return (f'<path id="fmconductor_node_{index}" transform="{transform}" '
             f'd="M0,0 L{width},0 L{width},{height} L0,{height} Z" '
             f'fill="{fill}" stroke="{fill}" stroke-width="0.5"/>')
 
 
 def main():
-    lines = ['<g id="conductor_panel">',
+    lines = ['<g id="fmconductor_panel">',
              '<!-- SDK two-page header: keep this block before machine artwork below y=38. -->',
              '<path d="M0,0 L480,0 L480,38 L0,38 Z" fill="#000000"/>']
     lines += [rect(i, 60, 20, f"matrix(1 0 0 1 {60 * i} 0)", fill) for i, fill in enumerate(BAR)]
     for i, (x, y, size, fill) in enumerate(HEADER_TEXTS):
-        lines.append(f'<text id="conductor_text_{i}" transform="matrix(1 0 0 1 {x} {y})" fill="{fill}" '
+        lines.append(f'<text id="fmconductor_text_{i}" transform="matrix(1 0 0 1 {x} {y})" fill="{fill}" '
                      f'{FONT} font-size="{size}px">-</text>')
     for first, count, width, height in RECTS:
         lines += [rect(first + i, width, height) for i in range(count)]
     first, count, radius = CIRCLES
-    lines += [f'<circle id="conductor_node_{first + i}" transform="{PARKED}" cx="0" cy="0" r="{radius}" '
+    lines += [f'<circle id="fmconductor_node_{first + i}" transform="{PARKED}" cx="0" cy="0" r="{radius}" '
               f'fill="#333333" stroke="#333333" stroke-width="0.5"/>' for i in range(count)]
     first, count, width, height = CELLS
     lines += [rect(first + i, width, height) for i in range(count)]
     for i, (size, fill) in enumerate(PAGE_TEXTS, start=16):
-        lines.append(f'<text id="conductor_text_{i}" transform="{PARKED}" fill="{fill}" {FONT} font-size="{size}px">-</text>')
+        lines.append(f'<text id="fmconductor_text_{i}" transform="{PARKED}" fill="{fill}" {FONT} font-size="{size}px">-</text>')
     for i, colour in enumerate(PALETTE):
-        lines.append(f'<circle id="conductor_palette_{i}" cx="640" cy="0" r="1" '
+        lines.append(f'<circle id="fmconductor_palette_{i}" cx="640" cy="0" r="1" '
                      f'fill="{colour}" stroke="{colour}" stroke-width="1"/>')
     lines.append('</g>')
     Path("panel.svg.fragment").write_text("\n".join(lines) + "\n")

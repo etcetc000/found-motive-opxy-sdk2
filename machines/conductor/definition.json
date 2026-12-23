@@ -1,6 +1,6 @@
 {
-  "schema": 1,
-  "id": "conductor",
+  "schema": 2,
+  "id": "fmconductor",
   "name": "Conductor",
   "parameters": [
     {
@@ -10,22 +10,63 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "auto",
-          "C",
-          "Db",
-          "D",
-          "Eb",
-          "E",
-          "F",
-          "Gb",
-          "G",
-          "Ab",
-          "A",
-          "Bb",
-          "B"
+          {
+            "id": "auto",
+            "label": "auto"
+          },
+          {
+            "id": "c",
+            "label": "C"
+          },
+          {
+            "id": "db",
+            "label": "Db"
+          },
+          {
+            "id": "d",
+            "label": "D"
+          },
+          {
+            "id": "eb",
+            "label": "Eb"
+          },
+          {
+            "id": "e",
+            "label": "E"
+          },
+          {
+            "id": "f",
+            "label": "F"
+          },
+          {
+            "id": "gb",
+            "label": "Gb"
+          },
+          {
+            "id": "g",
+            "label": "G"
+          },
+          {
+            "id": "ab",
+            "label": "Ab"
+          },
+          {
+            "id": "a",
+            "label": "A"
+          },
+          {
+            "id": "bb",
+            "label": "Bb"
+          },
+          {
+            "id": "b",
+            "label": "B"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 0,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "mood",
@@ -34,13 +75,27 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "auto",
-          "warm",
-          "sad",
-          "dreamy"
+          {
+            "id": "auto",
+            "label": "auto"
+          },
+          {
+            "id": "warm",
+            "label": "warm"
+          },
+          {
+            "id": "sad",
+            "label": "sad"
+          },
+          {
+            "id": "dreamy",
+            "label": "dreamy"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 1,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "energy",
@@ -51,7 +106,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 2,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "swing",
@@ -62,7 +119,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 3,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "length",
@@ -72,11 +131,19 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "short",
-          "mid"
+          {
+            "id": "short",
+            "label": "short"
+          },
+          {
+            "id": "mid",
+            "label": "mid"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 4,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "melody",
@@ -88,7 +155,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 5,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "drums",
@@ -100,7 +169,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 6,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "lazy",
@@ -112,7 +183,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 7,
+      "unit": "none",
+      "caption": "stock00to99"
     }
   ],
   "presets": {
@@ -152,7 +225,7 @@
       "texts": 32,
       "palette": 16
     },
-    "trackControl": {
+    "trackControl": {"writes":["play"],
       "stateBytes": 1968,
       "stateAlignment": 4,
       "unique": true,
@@ -162,5 +235,72 @@
       "savedBytes": 188
     }
   },
-  "press": "page"
+  "press": "page",
+  "savedOrder": {
+    "parameters": [
+      [
+        "key",
+        false,
+        [
+          "auto",
+          "c",
+          "db",
+          "d",
+          "eb",
+          "e",
+          "f",
+          "gb",
+          "g",
+          "ab",
+          "a",
+          "bb",
+          "b"
+        ]
+      ],
+      [
+        "mood",
+        false,
+        [
+          "auto",
+          "warm",
+          "sad",
+          "dreamy"
+        ]
+      ],
+      [
+        "energy",
+        false,
+        []
+      ],
+      [
+        "swing",
+        false,
+        []
+      ],
+      [
+        "length",
+        false,
+        [
+          "short",
+          "mid"
+        ]
+      ],
+      [
+        "melody",
+        false,
+        []
+      ],
+      [
+        "drums",
+        false,
+        []
+      ],
+      [
+        "lazy",
+        false,
+        []
+      ]
+    ],
+    "shift": []
+  }
 }

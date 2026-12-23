@@ -8,7 +8,7 @@
 #include "specs.h"
 #include "gmd_tables.h"
 
-namespace conductor {
+namespace fmconductor {
 
 // What a lane keeps, by its pages' slots.
 struct Lane {
@@ -1418,7 +1418,7 @@ inline void generate(const Song& song, const Globals& globals, u32 take, i32 sin
 }
 }
 
-namespace conductor {
+namespace fmconductor {
 // Kit 046: the pad a drum or perc hit plays, from the project's key map.
 inline u32 drum_key(const Song& song, const Event& e) {
     return e.voice < kKeyVoices ? song.keys[e.voice] : e.pitch;

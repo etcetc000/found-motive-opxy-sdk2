@@ -2,7 +2,7 @@
 
 Scale Chord sits on a track in front of whatever instrument that track uses. The sequencer stores the note you pressed. When that step plays, the player builds the sounding notes again from the saved knobs, so the same settings play the same chord.
 
-The note-player interface is [Open-XY](https://github.com/etcetc000/open-xy) pull request [62](https://github.com/etcetc000/open-xy/pull/62), branch `firmware/native-players` at `582e5939`. That work is MIT, copyright the Open-XY contributors (etcetc000). This machine is original code under the same license. It does not copy the Chords player. The page follows that example's rules: 24 dots and one text line. This copy is built on Open-XY SDK 0.0.2, staging `8e62a331`. Keyboard octave comes from the SDK octave publisher that sample engines already use.
+The note-player interface is [Open-XY](https://github.com/etcetc000/open-xy) pull request [62](https://github.com/etcetc000/open-xy/pull/62), branch `firmware/native-players` at `582e5939`. That work is MIT, copyright the Open-XY contributors (etcetc000). This machine is original code under the same license. It does not copy the Chords player. The page follows that example's rules: 24 dots and one text line. This version uses Open-XY SDK 2.
 
 ## What you hear
 
@@ -36,7 +36,11 @@ Tones use delay 0, so they wait for the next player step and then sound together
 
 ## Knobs
 
-The stock Maestro controller still owns the encoders: 64 steps, 4 steps, smooth, and off or on. This player's labels do not match those counts, so the open-xy player layer rewrites the stored word (`reshape_knobs` in the player SDK, MIT, same project as pull request 62). That code is not a patch of the stock OS image. Chords is unchanged, because its enums already match the stock counts.
+SDK 2 moves Key, Mode and Variation by one choice per detent. Scale uses the continuous third encoder. This intentionally changes the seven-detent declaration in Kit 056. With seven detents, each click skips three zones of the 21-zone scale calculation. Continuous input restores the documented order. The same raw control word plays the same notes.
+
+The Scale entry no longer has a saved choice list. This fails a strict comparison with the old enum. Do not import by choice index. On a project copy, check the displayed scale and select it again if necessary.
+
+After a native build, run `python tests/check_mapping.py BUILD_DIRECTORY` from this machine folder. The test checks the encoder table that the SDK generated for the firmware.
 
 | Encoder | Control | On the device |
 | --- | --- | --- |
@@ -45,9 +49,9 @@ The stock Maestro controller still owns the encoders: 64 steps, 4 steps, smooth,
 | 3 | Scale | The smooth knob. Every scale is a zone of that knob. |
 | 4 | Variation | One click, one shape: triad, drop, 7th, sus2, sus4, low 3rd, add9. |
 
-The hook assumes the controller adds its usual step to the stored word and stops at the ends. One click up from triad is drop. Six clicks up reach add9, and another click stays there. If a click writes full-scale or zero and ignores the stored word, that click moves one shape and a repeat of the same write does not walk the rest. A fast spin of the key encoder counts at most 16 keys in one pass. The scale knob is not given artificial detents.
+The host tests check all 32,768 Scale input positions at the precision the player uses. The archived ranges.cpp.txt tested the old SDK knob hook. Check physical detents and the ninth held chord on the device.
 
-Player type 7, page 85. Chords in the same SDK build is type 6, page 84. The player does not read which instrument is on the track. Off passes the key through, and the instrument's own parameters are a different set of words, so any engine on the track can sit behind it.
+SDK 2 assigns the player type and page at build time. Do not assume type 7 and page 85 from an earlier build. Keep your original firmware and project. Open a copy, select FM Chord (scalechord), and check Key, Mode, Scale and Variation before saving. Play the sequence and compare the chord shapes with the original.
 
 ## What is saved
 
@@ -57,7 +61,7 @@ Per-degree shapes live in `State`, so they last while you keep the player select
 
 There is a second store for the seven shapes. `pack_variations` writes 7 times 3 bits into the low 16 bits of the Key word and the Mode word, with the marker `0x5A5` in the Mode word. `steps()` reads bit 16 and above, so Key and Mode do not move. On a freshly cleared `State`, `press` uses that table when the marker is present. The tests cover the round trip, and a zeroed player then plays the packed shapes.
 
-The knob hook rewrites the high half of Key, Mode, and Variation and keeps the low 16 bits. It does not write the marker, so turning a knob on the device does not save the per-degree table. A project that already contains the marker plays the packed shapes. This machine never writes that marker itself.
+SDK 2 can read the packed table if the signature survives. An encoder edit can replace the entire word. The player does not write the table into the project. Keep a separate record of per-degree shapes.
 
 ## Screen
 
@@ -69,7 +73,7 @@ The picture is two octaves of a keyboard whose left-hand key is the root of the 
 
 Holding a step and playing one key therefore stores that key. You hear the chord. When you hold the step again, the light is the key you played, not the other chord tones. Playback calls `press` with the stored key and the player builds the chord again. That is deterministic from the saved knobs, with the persistence limit above.
 
-### What a bake hook would need
+### Historical notes on the original player adapter
 
 Baking would write every tone of the plan into the held step as ordinary notes, so the step still shows them after the player is Off. That is a different path from `press`.
 
@@ -107,7 +111,7 @@ Worth one device pass, without treating it as done: arm live record, play one ke
 - Whether the four player words can be parameter-locked per step. `press` reads the track words. The ABI describes locks for the instrument page, not for the Maestro controller. A lock on one step is untested.
 - A key released before a delay-0 tone has been played is stock's clock. That path is untested on hardware.
 - Two held chords that share a pitch: stock note-off is per recorded key, not reference counted, so releasing one key can cut a pitch the other chord still holds.
-- Nothing here was flashed. Host tests do not measure the device, and this environment has no Blackfin toolchain, so the firmware image was not compiled here.
+- Physical encoder response, legacy project loading and stock voice admission still need device tests.
 
 ## Kit 007
 

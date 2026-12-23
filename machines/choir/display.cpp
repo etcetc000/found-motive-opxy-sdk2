@@ -8,7 +8,7 @@
 // and their mouths flutter with Vibrato. A breath line over the choir swells
 // with the number singing. Reduced motion holds still.
 // MIT, copyright 2026 Open-XY contributors.
-namespace choir {
+namespace fmchoir {
 namespace {
 using namespace opxy::draw;
 using opxy::i32;
@@ -29,33 +29,31 @@ i32 shape(const i32* table, i32 vowel) {
 }
 
 inline void display_reset(DisplayState& state) {
-    state.notes.reset();
     state.track = state.initialized = 0;
     state.phase = 0;
     state.key = 1;
     for (u32 i = 0; i < 8; ++i) state.lit[i] = 0;
 }
 
-inline void display(DisplayState& state, const Input& input, Frame& frame) {
-    const i32 elapsed = clamp(input.elapsed, 0, 102);
-    state.notes.update(input);
-    if (!state.initialized || state.track != input.track)
+inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
+    const i32 elapsed = clamp(input.elapsed(), 0, 102);
+    if (!state.initialized || state.track != input.track().firmwareIndex())
         for (u32 i = 0; i < 8; ++i) state.lit[i] = 0;
     state.initialized = 1;
-    state.track = input.track;
+    state.track = input.track().firmwareIndex();
     // Singers: held notes plus Fill, up to eight (as the engine counts them).
-    u32 held = input.held_notes == notes_unavailable ? 0u : input.held_notes;
+    u32 held = input.heldNotes().valueOr(0u);
     if (held > 8u) held = 8u;
-    const u32 fill = u32(frac10(input.slots[4]));
+    const u32 fill = u32(frac10(input.slots()[4]));
     u32 count = held ? held + (((8u - held) * fill + 512u) >> 10) : 0u;
     if (count > 8u) count = 8u;
-    const i32 vib = frac10(input.slots[0]);
-    const i32 vowel = frac10(input.slots[2]) * 4;  // 0..4092
-    if (!input.reduced_motion) state.phase = (state.phase + u32(elapsed) * 2000u / 1024u) % 3600u;  // about 5.5 Hz
+    const i32 vib = frac10(input.slots()[0]);
+    const i32 vowel = frac10(input.slots()[2]) * 4;  // 0..4092
+    if (!input.reducedMotion()) state.phase = (state.phase + u32(elapsed) * 2000u / 1024u) % 3600u;  // about 5.5 Hz
     for (u32 n = 0; n < 8; ++n) {
         const u32 s = kOrder[n];
         const i32 target = n < count ? 1024 : 0;
-        if (input.reduced_motion) state.lit[s] = target;
+        if (input.reducedMotion()) state.lit[s] = target;
         else if (target > state.lit[s]) state.lit[s] = clamp(state.lit[s] + elapsed * 16, 0, 1024);   // in about 60 ms
         else state.lit[s] = clamp(state.lit[s] - elapsed * 5, 0, 1024);                                // out in about 0.2 s
     }
@@ -73,27 +71,27 @@ inline void display(DisplayState& state, const Input& input, Frame& frame) {
         frame.paths[0].points[i].y = clamp(i < 16u ? -wave : wave, -path_extent * unit, path_extent * unit);
     }
     frame.paths[0].key = state.key = state.key + 1u ? state.key + 1u : 1u;
-    place(frame, 0, 240 * unit, 46 * unit, unit * 2, swell > 32 ? 0 : 1, stroke);
+    place(frame, 0, 240 * unit, 46 * unit, unit * 2, swell > 32 ? 0 : 1, Paint::stroke);
     const i32 wide = shape(kWide, vowel), round = shape(kRound, vowel);
     for (u32 s = 0; s < 8; ++s) {
         const i32 lit = state.lit[s];
         const i32 x = (65 + 50 * i32(s)) * unit;
-        const i32 bob = input.reduced_motion ? 0 : sine(i32(state.phase) + i32(s) * 450) * 2 * lit >> 10;  // up to 2 px
+        const i32 bob = input.reducedMotion() ? 0 : sine(i32(state.phase) + i32(s) * 450) * 2 * lit >> 10;  // up to 2 px
         const i32 size = kSize[s];
         const i32 y = 150 * unit + bob;
-        place(frame, 1 + s, x, y, size, lit > 512 ? 3 : 1, fill_and_stroke);
-        const i32 sway = input.reduced_motion ? 0 : (sine(i32(state.phase) / 3 + i32(s) * 700) * 20 >> 10) * lit >> 10;
+        place(frame, 1 + s, x, y, size, lit > 512 ? 3 : 1, Paint::fill_and_stroke);
+        const i32 sway = input.reducedMotion() ? 0 : (sine(i32(state.phase) / 3 + i32(s) * 700) * 20 >> 10) * lit >> 10;
         turn(frame, 1 + s, rotation(sway));
         // Mouth, on the face: open by the light, fluttering with Vibrato.
-        const i32 flutter = input.reduced_motion ? 1024 : 1024 + (sine(i32(state.phase) * 2 + i32(s) * 300) * vib >> 13);
+        const i32 flutter = input.reducedMotion() ? 1024 : 1024 + (sine(i32(state.phase) * 2 + i32(s) * 300) * vib >> 13);
         const i32 mx = x, my = y - (31 * size >> 10) * unit;
         const i32 w = (wide * lit >> 10) * flutter >> 10, r = (round * lit >> 10) * flutter >> 10;
         if (lit < 40) {
-            place(frame, 9 + s, mx, my, unit * 3 / 4, 0, fill_and_stroke);  // closed: a short line
+            place(frame, 9 + s, mx, my, unit * 3 / 4, 0, Paint::fill_and_stroke);  // closed: a short line
             hide(frame, 17 + s);
         } else {
-            if (w > 40) place(frame, 9 + s, mx, my, clamp(w, 40, 2048), 0, fill_and_stroke); else hide(frame, 9 + s);
-            if (r > 40) place(frame, 17 + s, mx, my, clamp(r, 40, 2048), 0, fill_and_stroke); else hide(frame, 17 + s);
+            if (w > 40) place(frame, 9 + s, mx, my, clamp(w, 40, 2048), 0, Paint::fill_and_stroke); else hide(frame, 9 + s);
+            if (r > 40) place(frame, 17 + s, mx, my, clamp(r, 40, 2048), 0, Paint::fill_and_stroke); else hide(frame, 17 + s);
         }
     }
 }

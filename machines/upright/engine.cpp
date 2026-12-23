@@ -4,7 +4,7 @@
 #include "loud.hpp"
 
 namespace { const opxy::i32 kLoud_upright = loud::gain_q31(3.1623); }  // +10 dB
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Upright Bass (kit 013): a woody plucked double bass. The string is a
 // Karplus-Strong delay loop (a 2048-word line, so down to about 22 Hz) with a

@@ -16,13 +16,14 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # (file, page, selected lane): M3 shows the arp.
 PAGES = [("m1", 0, 0), ("m2", 1, 0), ("m3", 2, 4), ("m4", 3, 2)]
 
 
 def frame_svg(art, dump):
-    palette = {int(i): c for i, c in re.findall(r'id="conductor_palette_(\d+)"[^>]*fill="(#[0-9A-Fa-f]{6})"', art)}
+    palette = {int(i): c for i, c in re.findall(r'id="fmconductor_palette_(\d+)"[^>]*fill="(#[0-9A-Fa-f]{6})"', art)}
     nodes, texts = {}, {}
     for line in dump.splitlines():
         if line.startswith("n "):
@@ -34,7 +35,7 @@ def frame_svg(art, dump):
 
     def node(m):
         el = m.group(0)
-        x, y, scale, shade, paint = nodes[int(re.search(r"conductor_node_(\d+)", el).group(1))]
+        x, y, scale, shade, paint = nodes[int(re.search(r"fmconductor_node_(\d+)", el).group(1))]
         el = re.sub(r'transform="[^"]*"', f'transform="matrix({scale / 1024} 0 0 {scale / 1024} {x / 1024} {y / 1024})"', el)
         if paint == 2:
             el = re.sub(r'(fill|stroke)="#[0-9A-Fa-f]{6}"', lambda a: f'{a.group(1)}="{palette[shade]}"', el)
@@ -46,15 +47,15 @@ def frame_svg(art, dump):
         s = s.replace("&", "&amp;").replace("<", "&lt;")
         return f'{head} xml:space="preserve">{s}</text>'
 
-    art = re.sub(r'<(path|circle) id="conductor_node_\d+"[^>]*/>', node, art)
-    art = re.sub(r'<text id="conductor_text_(\d+)"[^>]*>[^<]*</text>', text, art)
+    art = re.sub(r'<(path|circle) id="fmconductor_node_\d+"[^>]*/>', node, art)
+    art = re.sub(r'<text id="fmconductor_text_(\d+)"[^>]*>[^<]*</text>', text, art)
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="480" height="220" viewBox="0 0 480 220"><rect width="480" height="220" fill="#000"/>{art}</svg>'
 
 
 def screenshot(html_path, png_path, width, height):
     subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--allow-file-access-from-files", "--hide-scrollbars",
                     "--force-device-scale-factor=2", f"--window-size={width},{height}",
-                    f"--screenshot={png_path}", html_path.as_uri()], check=True, capture_output=True)
+                    f"--screenshot={png_path}", html_path.as_uri()], check=True, timeout=60, creationflags=FLAGS, capture_output=True)
 
 
 def main():
@@ -72,11 +73,11 @@ def main():
     docs.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
-        binary = tmp / "render"
-        subprocess.run([args.cxx, "-std=c++11", "-O1", "-I", str(pathlib.Path(args.sdk) / "sdk/include"), "-I", str(ROOT),
-                        str(ROOT / "tools/screens/render.cpp"), "-o", str(binary)], check=True)
+        binary = tmp / ("render.exe" if os.name == "nt" else "render")
+        subprocess.run([args.cxx, "-std=c++17", "-DOPXY_SDK_V2=1", "-O1", "-I", str(pathlib.Path(args.sdk) / "sdk/include"), "-I", str(ROOT),
+                        str(ROOT / "tools/screens/render.cpp"), "-o", str(binary)], check=True, timeout=60, creationflags=FLAGS)
         for name, page, lane in PAGES:
-            dump = subprocess.run([str(binary), str(page), str(lane)], check=True, capture_output=True, text=True).stdout
+            dump = subprocess.run([str(binary), str(page), str(lane)], check=True, timeout=60, creationflags=FLAGS, capture_output=True, text=True).stdout
             html = tmp / f"{name}.html"
             html.write_text(f'<!doctype html><meta charset="utf-8"><style>{style}</style>{frame_svg(art, dump)}')
             screenshot(html, docs / f"{name}.png", 480, 220)

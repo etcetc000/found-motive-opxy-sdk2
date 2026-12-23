@@ -24,14 +24,14 @@ const char* const kModeText[3] = {"play", "major", "minor"};
 const char* const kKeyText[12] = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"};
 // Page 2 header: the stock page would show Mode and Key as numbers, so the
 // header names them: "minor" and "Am" (the m follows the Mode).
-void key_header(Frame& frame, const Input& input, u32 mode) {
+void key_header(Frame& frame, const opxy::SynthScreenInput& input, u32 mode) {
     char key[4] = {0, 0, 0, 0};
-    const char* name = kKeyText[step_of(input.slots[5], 12)];
+    const char* name = kKeyText[step_of(input.slots()[5], 12)];
     u32 n = 0;
     while (name[n] && n < 2) { key[n] = name[n]; ++n; }
     if (mode == 2u) key[n] = 'm';
     for (u32 i = 0; i < 4; ++i) {
-        const u32 shown = input.shown[i];
+        const u32 shown = input.shown(i);
         header(frame, i, shown == 4u ? kModeText[mode] : shown == 5u ? key : "");
     }
 }
@@ -62,7 +62,6 @@ void pair(Frame::path_type& path, const DisplayState& s, u32 a, i32 stop, bool s
 }
 
 inline void display_reset(DisplayState& state) {
-    state.notes.reset();
     state.track = state.initialized = state.serial = 0;
     state.key = 1;
     state.next = 0;
@@ -72,27 +71,26 @@ inline void display_reset(DisplayState& state) {
     for (u32 i = 0; i < 3; ++i) state.ring[i] = 1024;
 }
 
-inline void display(DisplayState& state, const Input& input, Frame& frame) {
-    const i32 elapsed = clamp(input.elapsed, 0, 102);
-    state.notes.update(input);
-    if (!state.initialized || state.track != input.track) {
+inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
+    const i32 elapsed = clamp(input.elapsed(), 0, 102);
+    if (!state.initialized || state.track != input.track().firmwareIndex()) {
         for (u32 i = 0; i < 4; ++i) state.amp[i] = 0;
         for (u32 i = 0; i < 3; ++i) state.ring[i] = 1024;
-        state.serial = input.note_serial;
+        state.serial = input.noteSerial();
     }
     state.initialized = 1;
-    state.track = input.track;
-    const bool held = input.held_notes && input.held_notes != notes_unavailable;
-    const u32 mode = step3(input.slots[4]);  // 0 play, 1 major, 2 minor
+    state.track = input.track().firmwareIndex();
+    const bool held = input.heldNotes().valueOr(0u) != 0;
+    const u32 mode = step3(input.slots()[4]);  // 0 play, 1 major, 2 minor
     const bool pattern = mode != 0u;
-    const bool still = input.reduced_motion != 0;
-    const i32 reach = (5 + frac10(input.slots[1]) * 9 / 1024) * unit;  // Pluck: 5 to 14 px
-    const i32 shiver = 500 + frac10(input.slots[0]) * 900 / 1024;      // Tone: 5 to 14 swings a second
-    const i32 fall = 4 - frac10(input.slots[7]) * 3 / 1024;            // Decay: about 0.3 to 3 s
-    const i32 glide = 1024 - frac10(input.slots[2]) * 15 / 16;          // Slide: snap to slow glide
-    if (input.note_serial != state.serial) {
-        const u32 starts = input.note_serial - state.serial;
-        state.serial = input.note_serial;
+    const bool still = input.reducedMotion() != 0;
+    const i32 reach = (5 + frac10(input.slots()[1]) * 9 / 1024) * unit;  // Pluck: 5 to 14 px
+    const i32 shiver = 500 + frac10(input.slots()[0]) * 900 / 1024;      // Tone: 5 to 14 swings a second
+    const i32 fall = 4 - frac10(input.slots()[7]) * 3 / 1024;            // Decay: about 0.3 to 3 s
+    const i32 glide = 1024 - frac10(input.slots()[2]) * 15 / 16;          // Slide: snap to slow glide
+    if (input.noteSerial() != state.serial) {
+        const u32 starts = input.noteSerial() - state.serial;
+        state.serial = input.noteSerial();
         for (u32 n = 0; n < (starts < 2u ? starts : 2u); ++n) {
             state.pluck = kPluckOrder[(state.next + n) % 8u];
             state.amp[state.pluck] = reach;
@@ -122,15 +120,15 @@ inline void display(DisplayState& state, const Input& input, Frame& frame) {
     pair(frame.paths[1], state, 2, state.finger, still);
     state.key = state.key + 1u ? state.key + 1u : 1u;
     frame.paths[0].key = frame.paths[1].key = state.key;
-    place(frame, 0, 240 * unit, 100 * unit, unit, 3, stroke);
-    place(frame, 1, 240 * unit, 100 * unit, unit, 0, stroke);
+    place(frame, 0, 240 * unit, 100 * unit, unit, 3, Paint::stroke);
+    place(frame, 1, 240 * unit, 100 * unit, unit, 0, Paint::stroke);
     const bool pressing = held || state.amp[state.pluck] > reach / 2;
     place(frame, 2, (240 + kColumn[state.pluck]) * unit, 100 * unit + state.finger, unit,
-          pressing ? 0 : 1, pressing ? fill_and_stroke : stroke);
+          pressing ? 0 : 1, pressing ? Paint::fill_and_stroke : Paint::stroke);
     for (u32 i = 0; i < 3; ++i) {
         const i32 age = state.ring[i];
         if (age >= 1024) { hide(frame, 3 + i); continue; }
-        place(frame, 3 + i, 240 * unit, 172 * unit, unit + age, age < 300 ? 2 : age < 650 ? 4 : 5, stroke);
+        place(frame, 3 + i, 240 * unit, 172 * unit, unit + age, age < 300 ? 2 : age < 650 ? 4 : 5, Paint::stroke);
     }
     key_header(frame, input, mode);
 }

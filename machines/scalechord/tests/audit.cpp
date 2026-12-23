@@ -20,12 +20,16 @@ void check(const char* what, bool ok) {
 // so a legacy index past triad moves up by one.
 unsigned legacy(unsigned variation) { return variation ? variation + 1 : 0; }
 
+opxy::i32 center(unsigned index, unsigned count) {
+    return static_cast<opxy::i32>((2ull * index + 1) * 0x40000000ull / count);
+}
+
 opxy::player::Controls knobs(unsigned key, unsigned mode, unsigned scale, unsigned variation) {
     opxy::player::Controls controls = {{0, 0, 0, 0}, 53};
-    controls.value[0] = opxy::player::control_center(key, 12);
-    controls.value[1] = opxy::player::control_center(mode, 3);
-    controls.value[2] = opxy::player::control_center(scale, 21);
-    controls.value[3] = opxy::player::control_center(legacy(variation), 7);
+    controls.value[0] = center(key, 12);
+    controls.value[1] = center(mode, 3);
+    controls.value[2] = center(scale, 21);
+    controls.value[3] = center(legacy(variation), 7);
     return controls;
 }
 
@@ -226,7 +230,7 @@ int main() {
                 expect[count++] = triad[1];
                 scalechord::State state = {};
                 opxy::player::Controls controls = knobs(static_cast<unsigned>(key), 1, scale, 0);
-                controls.value[3] = opxy::player::control_center(1, 7);
+                controls.value[3] = center(1, 7);
                 const bool took = scalechord::press(state, controls, static_cast<unsigned>(root), 37, plan);
                 bool ok = took && n == 3 && same(expect, count, plan);
                 for (unsigned i = 0; ok && i < plan.count; ++i) ok = plan.tones[i].velocity == 37;
@@ -244,7 +248,7 @@ int main() {
         const int cdrop[] = {55, 60, 64};
         scalechord::State state = {};
         opxy::player::Controls controls = knobs(0, 1, 0, 0);
-        controls.value[3] = opxy::player::control_center(1, 7);
+        controls.value[3] = center(1, 7);
         check("C major drop is G below, C, E", scalechord::press(state, controls, 60, 90, plan) && same(cdrop, 3, plan));
         opxy::player::Display shown;
         scalechord::display(state, controls, shown);
@@ -326,8 +330,7 @@ int main() {
         check("rapid chord on/off", ok);
     }
 
-    // Eight sounding plans fit. The ninth is the player's plan, and note_taken
-    // is what the adapter uses to pass that key to the instrument.
+    // Check player plans and releases. The SDK owns voice admission.
     {
         scalechord::State state = {};
         opxy::player::Controls controls = knobs(0, 1, 0, 0);
@@ -336,8 +339,6 @@ int main() {
             roots[i] = 48 + kScales[0][i < 7 ? i + 1 : 1];
             check("voice within the chord buffer", scalechord::press(state, controls, roots[i], 90, plan) && plan.count <= opxy::player::max_tones);
         }
-        check("eight held chords fill the stock records", opxy::player::note_taken(true, plan.count, 7));
-        check("the ninth chord is not taken", !opxy::player::note_taken(true, plan.count, 8));
         for (unsigned i = 0; i < 8; ++i) check("each root releases through stock", !scalechord::release(state, roots[i]));
     }
 
@@ -354,7 +355,7 @@ int main() {
         scalechord::State reloaded = {};
         check("project reload with the saved knob rebuilds it",
               scalechord::press(reloaded, controls, 62, 90, plan) && same(recorded, count, plan));
-        controls.value[3] = opxy::player::control_center(0, 7);
+        controls.value[3] = center(0, 7);
         scalechord::press(live, controls, 64, 90, plan);
         check("a live degree keeps the shape it learned", plan.count == 4 && plan.tones[0].pitch == 64);
         scalechord::State lost = {};

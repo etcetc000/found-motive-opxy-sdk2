@@ -1,5 +1,6 @@
 #pragma once
-#include <opxy/draw.hpp>
+#include <opxy/ui/Drawing.hpp>
+#include <opxy/ui/MachineScreen.hpp>
 
 namespace groovekit {
 // Matches resources.display in definition.json: paths, points, nodes, texts, palette.
@@ -7,7 +8,6 @@ namespace groovekit {
 // are the 16 steps of the four part rings (Kick inside, then Snare, Hats, Perc).
 using Frame = opxy::draw::Frame<2, 16, 66, 1, 6>;
 struct DisplayState {
-    opxy::draw::NoteTracker notes;  // held-note events
     opxy::u32 track, initialized, serial;
     opxy::u32 key;        // path geometry key
     opxy::i32 clock;      // ms into the bar, 0..1999
@@ -18,5 +18,5 @@ struct DisplayState {
     opxy::i32 flash[4];   // Q10 light of each part's last hit
     opxy::u32 lit[4];     // the step each part last hit on
 };
-static_assert(sizeof(DisplayState) == 84, "groovekit display state");
+static_assert(sizeof(DisplayState) == 68, "groovekit display state");
 }

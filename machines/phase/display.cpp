@@ -35,7 +35,6 @@ void trace(Frame::path_type& path, const Shape& s, i32 turn) {
 }
 
 inline void display_reset(DisplayState& state) {
-    state.notes.reset();
     state.serial = state.track = state.initialized = 0;
     state.key = 1;
     state.pulse = state.glow = 0;
@@ -44,18 +43,17 @@ inline void display_reset(DisplayState& state) {
     state.lag[0] = state.lag[1] = 300;
 }
 
-inline void display(DisplayState& state, const Input& input, Frame& frame) {
-    const i32 elapsed = clamp(input.elapsed, 0, 102);
-    state.notes.update(input);
-    if (!state.initialized || state.track != input.track) { state.pulse = state.glow = 0; state.serial = input.note_serial; }
+inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
+    const i32 elapsed = clamp(input.elapsed(), 0, 102);
+    if (!state.initialized || state.track != input.track().firmwareIndex()) { state.pulse = state.glow = 0; state.serial = input.noteSerial(); }
     state.initialized = 1;
-    state.track = input.track;
-    const bool held = input.held_notes && input.held_notes != notes_unavailable;
-    const bool still = input.reduced_motion != 0;
-    const i32 drive = frac10(input.slots[0]), bend = frac10(input.slots[1]);
-    const i32 level = frac10(input.slots[2]), color = frac10(input.slots[3]);
-    if (input.note_serial != state.serial) {
-        state.serial = input.note_serial;
+    state.track = input.track().firmwareIndex();
+    const bool held = input.heldNotes().valueOr(0u) != 0;
+    const bool still = input.reducedMotion() != 0;
+    const i32 drive = frac10(input.slots()[0]), bend = frac10(input.slots()[1]);
+    const i32 level = frac10(input.slots()[2]), color = frac10(input.slots()[3]);
+    if (input.noteSerial() != state.serial) {
+        state.serial = input.noteSerial();
         state.pulse = 1024;
         state.turn = (state.turn + 450u) % 3600u;
     }
@@ -84,10 +82,10 @@ inline void display(DisplayState& state, const Input& input, Frame& frame) {
     trace(frame.paths[2], s, i32(state.lag[1]) - 140);
     state.key = state.key + 1u ? state.key + 1u : 1u;
     for (u32 p = 0; p < 3; ++p) frame.paths[p].key = state.key;
-    place(frame, 0, 240 * unit, 120 * unit, 2 * unit - 400, 3, stroke);
+    place(frame, 0, 240 * unit, 120 * unit, 2 * unit - 400, 3, Paint::stroke);
     if (state.glow > 0 || state.pulse > 0) {
-        place(frame, 1, 240 * unit, 120 * unit, 2 * unit - 400, 1, stroke);
-        place(frame, 2, 240 * unit, 120 * unit, 2 * unit - 400, 4, stroke);
+        place(frame, 1, 240 * unit, 120 * unit, 2 * unit - 400, 1, Paint::stroke);
+        place(frame, 2, 240 * unit, 120 * unit, 2 * unit - 400, 4, Paint::stroke);
     } else {
         hide(frame, 1);
         hide(frame, 2);
@@ -99,7 +97,7 @@ inline void display(DisplayState& state, const Input& input, Frame& frame) {
         const i32 k = 2 * unit - 400;
         const i32 r = i == 0 ? unit + (state.pulse >> 1) : unit - i32(i) * 120;
         place(frame, 3 + i, 240 * unit + (x * k >> 10), 120 * unit + (y * k >> 10), r,
-              i == 0 ? 0 : i < 3 ? 2 : 1, i == 0 ? fill_and_stroke : stroke);
+              i == 0 ? 0 : i < 3 ? 2 : 1, i == 0 ? Paint::fill_and_stroke : Paint::stroke);
     }
 }
 }

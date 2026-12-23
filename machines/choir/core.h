@@ -1,7 +1,7 @@
 #pragma once
-#include <opxy/audio.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
 
-namespace choir {
+namespace fmchoir {
 const opxy::u32 kSingers = 8;  // singers one voice can carry: its lead plus fill
 const opxy::u32 kRoom = 256;   // short room delay, samples
 // One singer: a glottal source through a parallel formant bank.

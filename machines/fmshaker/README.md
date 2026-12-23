@@ -1,6 +1,14 @@
 # Shaker
 
-A shaker synth for the OP-XY (engine 39, page 89), built with the Open-XY SDK by etcetc000. Hold a key and it shakes: each key plays its own pattern, locked to the project tempo, for as long as you hold it, so the note length is the pattern length (a sequencer step of any length plays that much of the groove). The sound is original code after Perry Cook's PhISEM idea (Physically Informed Stochastic Event Modeling, 1997): each stroke puts energy into a set of beads, collisions arrive at random with a level that follows the energy left, and the shell's resonances filter them. Forward strokes slam in fast, bright and loud; back strokes swish in slower, softer and darker. Every hit varies a little in timing, level, tone and bead density, so no two strokes are the same.
+## SDK 2 migration
+
+Use an SDK build with synth transport support (Open-XY #884).
+Kit 056 used engine 196 and page 89. SDK 2 assigns these numbers at build time.
+Compare the layouts before you open a copy of a project. Keep the original project and firmware.
+If the assignments differ, select `fmshaker` in a new project and restore your settings there.
+Check tempo, start position and pattern timing before you save.
+
+A shaker synth for the OP-XY, built with the Open-XY SDK by etcetc000. Hold a key and it shakes: each key plays its own pattern, locked to the project tempo, for as long as you hold it, so the note length is the pattern length (a sequencer step of any length plays that much of the groove). The sound is original code after Perry Cook's PhISEM idea (Physically Informed Stochastic Event Modeling, 1997): each stroke puts energy into a set of beads, collisions arrive at random with a level that follows the energy left, and the shell's resonances filter them. Forward strokes slam in fast, bright and loud; back strokes swish in slower, softer and darker. Every hit varies a little in timing, level, tone and bead density, so no two strokes are the same.
 
 Page 1 (press to switch pages):
 
@@ -35,7 +43,7 @@ Presets: Default (egg), Tube, Cabasa, Seeds, Loose, Softegg (soft). All ship wit
 
 ## Tempo and transport
 
-Shaker reads the tempo and transport the way Tape Loop does (SDK 1.3 synth transport, added in kit 009). While the song plays, patterns lock to the song position: a key pressed up to 6 ticks late still plays the hit it meant, and a locate or loop jump moves the pattern with the song. When stopped, the pattern starts at the key press at the project tempo.
+Shaker reads the tempo and transport from SDK 2. While the song plays, patterns lock to the song position: a key pressed up to 6 ticks late still plays the hit it meant, and a locate or loop jump moves the pattern with the song. When stopped, the pattern starts at the key press at the project tempo.
 
 ## Release
 

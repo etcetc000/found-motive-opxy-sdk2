@@ -1,6 +1,6 @@
 #include "core.h"
 
-namespace conductor {
+namespace fmconductor {
 inline void initialize(Voice& voice, Shared&, opxy::u32) { voice.unused = 0; }
 inline void start(Voice&, Shared&, opxy::u32) {}
 inline void destroy(Voice&, Shared&, opxy::u32) {}

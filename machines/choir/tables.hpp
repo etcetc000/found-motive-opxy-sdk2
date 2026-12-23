@@ -1,10 +1,10 @@
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 
 // Generated tables for Choir (kit 011). MIT, copyright 2026 Open-XY contributors.
 // Formant data are published average measurements of sung vowels (bass, tenor,
 // alto and soprano), as listed in many acoustics texts; no samples or vendor code.
-namespace choir {
+namespace fmchoir {
 static const opxy::i32 kCos[1025] = {
     1073741824, 1073736771, 1073721611, 1073696345, 1073660973, 1073615496, 1073559913, 1073494225,
     1073418433, 1073332538, 1073236540, 1073130440, 1073014240, 1072887940, 1072751542, 1072605046,

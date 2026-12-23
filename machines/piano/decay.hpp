@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 // Per-block decay rate in Q31 for T60 from 0.4 s to 14 s, 17 points. MIT,
 // copyright 2026 Open-XY contributors.
 namespace piano {

@@ -43,21 +43,24 @@ Pop, Night and Jazz.
 
 ## What you need
 
-Conductor uses SDK features that are not in `staging` yet; open-xy
-[#345](https://github.com/etcetc000/open-xy/issues/345) tracks them:
+Use Open-XY SDK 2 with held controller notes (Open-XY #886).
+This port uses the ID `fmconductor` to avoid a collision with another controller.
+It sends live notes to tracks 1 to 8. It cannot share Aux 4 with CV or Field Tape.
 
-- Track control ([#198](https://github.com/etcetc000/open-xy/pull/198)) and
-  machines on track 12 ([#234](https://github.com/etcetc000/open-xy/pull/234)),
-  so `machine.json` declares `"sdk": "1.8"`.
-- Track-control notes, the machine's own encoders and sixteen display words
-  ([`sdk/control-notes`](https://github.com/mmockett/open-xy/tree/sdk/control-notes)).
+Keep your Kit 056 firmware and projects. Test a copy on a build with compatible
+machine assignments. Do not map an old save to another controller named conductor.
+The controller keeps the CND4 data layout and reads CND2 saves. A change of ID or
+slot can prevent the firmware from sending the saved data to the controller.
+Check all eight routes, mute states and drum assignments before you save.
 
 ## Development
 
+Run these commands from machines/conductor with both checkouts side by side.
+
 ```sh
-python ../open-xy/sdk.py test --machine .
+python ../../../open-xy/sdk.py test --machine .
 python tools/artwork.py   # after changing a node's shape or slot
-XY_FONT=/path/to/UniversNextPro-Light.ttf python tools/screens/screens.py --sdk ../open-xy   # docs/ screenshots
+XY_FONT=/path/to/UniversNextPro-Light.ttf python tools/screens/screens.py --sdk ../../../open-xy   # docs/ screenshots
 ```
 
 - `generator.h`: the generator, integer-only and within 32 bits.
@@ -68,6 +71,7 @@ XY_FONT=/path/to/UniversNextPro-Light.ttf python tools/screens/screens.py --sdk 
 - `tools/screens/`: renders the pages from the control and display code.
 
 The engine is silent: Conductor plays other tracks' machines. The screenshots
+use Chrome (set CHROME to the browser executable outside macOS) and
 need the OP-XY's screen font, which is never committed here.
 
 ## Limits

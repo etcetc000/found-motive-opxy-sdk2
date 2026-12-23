@@ -1,6 +1,6 @@
 #include "core.h"
 #include "tables.hpp"
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Choir (kit 011): a small a cappella choir. Every held note gets a singer
 // whose register and timbre follow its pitch, bass to soprano, and Fill adds
@@ -14,7 +14,7 @@
 // is original DSP with no teenage engineering code or samples.
 // MIT, copyright 2026 Open-XY contributors. The SDK headers this file includes
 // are Open-XY, MIT, copyright the Open-XY contributors (etcetc000).
-namespace choir {
+namespace fmchoir {
 namespace {
 using opxy::i32;
 using opxy::u32;

@@ -4,7 +4,7 @@
 // The last nine words carry what the shown page draws, laid out by page.
 #include "generator.h"
 
-namespace conductor {
+namespace fmconductor {
 enum Word {
     kState,     // page 2 | lane 3 | shift 1 | playing 1 | step 4 | bar in phrase 2 | frozen 1 | lane frozen 1 | variation 2 | lane variation 2
     kValues0,   // the page's slots 0..3, each value + 128

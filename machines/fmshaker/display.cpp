@@ -54,23 +54,23 @@ inline void display_reset(DisplayState& state) {
     for (u32 i = 0; i < 8; ++i) state.bead[i] = 0;
 }
 
-inline void display(DisplayState& state, const Input& input, Frame& frame) {
-    const i32 elapsed = clamp(input.elapsed, 0, 102);
-    state.notes.update(input);
-    if (!state.initialized || state.track != input.track) {
+inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
+    const i32 elapsed = clamp(input.elapsed(), 0, 102);
+
+    if (!state.initialized || state.track != input.track().firmwareIndex()) {
         state.swing = 0;
         state.phase = 0;
         for (u32 i = 0; i < 8; ++i) state.bead[i] = 0;
     }
     state.initialized = 1;
-    state.track = input.track;
-    const u32 material = material_of(input.slots[4]);
-    const i32 grain = frac10(input.slots[5]);
+    state.track = input.track().firmwareIndex();
+    const u32 material = material_of(input.slots()[4]);
+    const i32 grain = frac10(input.slots()[5]);
     const u32 count = 3u + u32(grain * 5 >> 10);  // 3 to 8 beads
-    const bool held = input.held_notes && input.held_notes != notes_unavailable;
+    const bool held = input.heldNotes().valueOr(0u) != 0;
     const i32 a = kLength[material], b = kHeight[material];
     const i32 room = (a - 7) * unit;  // bead travel either side, Q10 px
-    if (input.reduced_motion) {
+    if (input.reducedMotion()) {
         state.swing = 0;
     } else {
         // Depth: up in about 0.1 s while held, down in about 0.4 s after.
@@ -89,7 +89,7 @@ inline void display(DisplayState& state, const Input& input, Frame& frame) {
         if (state.swing > 64) target = velocity > 0 ? -1024 : 1024;
         else target = (i32(i) - 4) * 200;
         const i32 speed = (24 + i32(i) * 5) * elapsed >> 6;  // share of the gap per frame, of 16
-        if (!input.reduced_motion) state.bead[i] += (target - state.bead[i]) * clamp(speed, 1, 16) >> 4;
+        if (!input.reducedMotion()) state.bead[i] += (target - state.bead[i]) * clamp(speed, 1, 16) >> 4;
         state.bead[i] = clamp(state.bead[i], -1024, 1024);
     }
     if (material != state.material || !frame.paths[0].key) {
@@ -99,7 +99,7 @@ inline void display(DisplayState& state, const Input& input, Frame& frame) {
     }
     frame.paths[0].key = state.key;
     const i32 cx = 240 * unit + shift, cy = 122 * unit;
-    place(frame, 0, cx, cy, unit, held ? 0 : 1, stroke);
+    place(frame, 0, cx, cy, unit, held ? 0 : 1, Paint::stroke);
     const Turn t = rotation(tilt);
     turn(frame, 0, t);
     for (u32 i = 0; i < 8; ++i) {
@@ -110,7 +110,7 @@ inline void display(DisplayState& state, const Input& input, Frame& frame) {
         const i32 row = state.swing > 64 ? (i32(i % 3u) - 1) * (b - 6) * unit / 2 : (b - 5) * unit - i32(i & 1u) * 5 * unit;
         const i32 x = cx + ((lx >> 5) * t.cos >> 5) - ((row >> 5) * t.sin >> 5);
         const i32 y = cy + ((lx >> 5) * t.sin >> 5) + ((row >> 5) * t.cos >> 5);
-        place(frame, node, x, y, unit, i & 1u ? 2 : 3, fill_and_stroke);
+        place(frame, node, x, y, unit, i & 1u ? 2 : 3, Paint::fill_and_stroke);
     }
 }
 }

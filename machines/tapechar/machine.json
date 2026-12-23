@@ -1,11 +1,7 @@
 {
   "schema": 1,
-  "sdk": "1.2",
+  "sdk": "^2.0",
   "kind": "effect",
   "description": "Tape send: clean wow and flutter, optional drive, soft dust crackle. Transparent at zero.",
-  "identity": {
-    "effect": 11,
-    "page": 21
-  },
   "dryParameter": "dry"
 }

@@ -1,8 +1,7 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "tapechar",
   "name": "FM Tape",
-  "deviceName": "fm tape",
   "parameters": [
     {
       "id": "wow",
@@ -13,7 +12,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 0,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "flutter",
@@ -24,7 +25,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 1,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "drive",
@@ -35,7 +38,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 2,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "dust",
@@ -46,7 +51,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 3,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "tone",
@@ -57,7 +64,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 4,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "dry",
@@ -68,11 +77,48 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 5,
+      "unit": "none",
+      "caption": "stock00to99"
     }
   ],
   "presets": {},
   "resources": {
     "bufferBytes": 16384
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "wow",
+        false,
+        []
+      ],
+      [
+        "flutter",
+        false,
+        []
+      ],
+      [
+        "drive",
+        false,
+        []
+      ],
+      [
+        "dust",
+        false,
+        []
+      ],
+      [
+        "tone",
+        false,
+        []
+      ],
+      [
+        "dry",
+        false,
+        []
+      ]
+    ],
+    "shift": []
   }
 }

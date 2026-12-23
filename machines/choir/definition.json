@@ -1,8 +1,7 @@
 {
-  "schema": 1,
-  "id": "choir",
+  "schema": 2,
+  "id": "fmchoir",
   "name": "FM Choir",
-  "deviceName": "fm choir",
   "press": "page",
   "parameters": [
     {
@@ -14,7 +13,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 0,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "consonant",
@@ -25,7 +26,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 1,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "vowel",
@@ -36,7 +39,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 2,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "space",
@@ -47,7 +52,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 3,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "fill",
@@ -58,8 +65,10 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent",
-      "control": 0
+      "control": 0,
+      "slot": 4,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "vary",
@@ -70,8 +79,10 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent",
-      "control": 1
+      "control": 1,
+      "slot": 5,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "human",
@@ -82,8 +93,10 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent",
-      "control": 2
+      "control": 2,
+      "slot": 6,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "level",
@@ -94,8 +107,10 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent",
-      "control": 3
+      "control": 3,
+      "slot": 7,
+      "unit": "none",
+      "caption": "stock00to99"
     }
   ],
   "presets": {},
@@ -106,7 +121,7 @@
     "sharedBytes": 268,
     "outputPeakQ31": 1073741824,
     "display": {
-      "stateBytes": 64,
+      "stateBytes": 48,
       "stateAlignment": 4,
       "paths": 1,
       "points": 32,
@@ -114,5 +129,50 @@
       "texts": 0,
       "palette": 4
     }
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "vibrato",
+        false,
+        []
+      ],
+      [
+        "consonant",
+        false,
+        []
+      ],
+      [
+        "vowel",
+        false,
+        []
+      ],
+      [
+        "space",
+        false,
+        []
+      ],
+      [
+        "fill",
+        false,
+        []
+      ],
+      [
+        "vary",
+        false,
+        []
+      ],
+      [
+        "human",
+        false,
+        []
+      ],
+      [
+        "level",
+        false,
+        []
+      ]
+    ],
+    "shift": []
   }
 }

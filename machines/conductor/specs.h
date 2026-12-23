@@ -2,9 +2,9 @@
 // What the control and the display both know: the musical vocabulary and the
 // controls of Conductor's own pages (M2..M4), which the control edits and the
 // display names.
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 
-namespace conductor {
+namespace fmconductor {
 using opxy::i32;
 using opxy::u32;
 using opxy::u16;

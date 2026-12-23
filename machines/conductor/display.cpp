@@ -1,8 +1,8 @@
-#include <opxy/track_control.hpp>
+#include <opxy/track_control/TrackControl.hpp>
 #include "display.h"
 #include "words.h"
 
-namespace conductor {
+namespace fmconductor {
 using namespace opxy::draw;
 
 // Node slots, in tools/artwork.py's shapes.
@@ -43,7 +43,7 @@ static const u8 kGlyphWidths[95] = {
 inline i32 px(i32 pixels) { return pixels * unit; }
 inline void park_text(Frame& frame, u32 slot) { text(frame, slot, px(hidden_x), px(hidden_y), unit, ""); }
 inline void show(Frame& frame, u32 node, i32 x, i32 y, u32 shade, i32 scale = unit) {
-    place(frame, node, x, y, scale, shade, fill_and_stroke);
+    place(frame, node, x, y, scale, shade, Paint::fill_and_stroke);
 }
 // Q10 pixels.
 inline i32 text_width(const char* s, i32 size) {
@@ -83,7 +83,7 @@ inline void global_text(char* out, u32 slot, i32 v) {
 
 // The header's titles and values by slot: the page's controls, or on Shift the
 // actions encoders 1..4 take, on both rows.
-inline void header_captions(const Input& input, const u32* w, const char* (&titles)[8],
+inline void header_captions(const opxy::SynthScreenInput& input, const u32* w, const char* (&titles)[8],
                             char (&values)[8][header_capacity]) {
     const u32 page = field(w[kState], 0, 2), lane = field(w[kState], 2, 3);
     const bool shift = field(w[kState], 5, 1) != 0, all = page == kConduct;
@@ -104,7 +104,7 @@ inline void header_captions(const Input& input, const u32* w, const char* (&titl
             else if (action == 3 && all) copy(value, header_capacity, kSectionNames[field(w[kSongExtra], 0, 4) % kSections]);
         } else if (page == kConduct) {
             titles[slot] = kGlobalTitles[slot];
-            global_text(value, slot, global_value(slot, input.slots[slot]));
+            global_text(value, slot, global_value(slot, input.slots()[slot]));
         } else {
             const Spec& s = spec(page, slot, role);
             titles[slot] = s.title;
@@ -136,7 +136,7 @@ inline void lane_highlight(u32 selected, i32 top, i32 pitch, Frame& frame) {
 
 // M1: the song now: its chord and the next, the phrase's chords and drums,
 // the section and where the song is.
-inline void draw_conduct(const Input&, const u32* w, const DisplayState& state, Frame& frame) {
+inline void draw_conduct(const opxy::SynthScreenInput&, const u32* w, const DisplayState& state, Frame& frame) {
     const u32 chords = w[kChords], song = w[kSongWord];
     const u32 state_word = w[kState], step = field(state_word, 7, 4), bar = field(state_word, 11, 2);
     const bool playing = field(state_word, 6, 1) != 0;
@@ -217,7 +217,7 @@ inline void draw_lanes(const u32* w, u32 selected, const DisplayState& state, Fr
 
 // M3: the selected lane's bar, its notes held across their steps, labelled
 // with its range; a drum lane's voices on their own rows.
-inline void draw_roll(const Input& input, const u32* w, u32 lane, Frame& frame) {
+inline void draw_roll(const opxy::SynthScreenInput& input, const u32* w, u32 lane, Frame& frame) {
     if (field(w[kRolesWord], 4 * lane, 4) == kOff) {
         char line[text_capacity];
         u32 n = 0;
@@ -231,7 +231,7 @@ inline void draw_roll(const Input& input, const u32* w, u32 lane, Frame& frame) 
     }
     const bool drum = field(w[kRange], 11, 1) != 0, playing = field(w[kState], 6, 1) != 0;
     const i32 low = static_cast<i32>(field(w[kRange], 0, 7)), band = static_cast<i32>(field(w[kRange], 7, 4));
-    const i32 key = global_value(kKey, input.slots[kKey]);
+    const i32 key = global_value(kKey, input.slots()[kKey]);
     const u32 rows = drum ? kDrumRows : kRollRows, step = field(w[kState], 7, 4);
     const i32 top = 44, pitch = drum ? 19 : 13;
     for (u32 r = 0; r < rows; ++r) {
@@ -299,7 +299,7 @@ inline void display_reset(DisplayState& state) {
     for (u32 l = 0; l < kLanes; ++l) state.glow[l] = 0;
 }
 
-inline void display(DisplayState& state, const opxy::draw::Input& input, Frame& frame) {
+inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
     u32 w[kWords];
     for (u32 i = 0; i < kWords; ++i) w[i] = static_cast<u32>(opxy::control::from_control(i));
     const u32 page = field(w[kState], 0, 2), lane = field(w[kState], 2, 3);
@@ -310,10 +310,10 @@ inline void display(DisplayState& state, const opxy::draw::Input& input, Frame& 
     page_header(state.header, input, frame, titles, values, kBar);
 
     // A lane that just played lights at once, then fades over 0.2 s.
-    const i32 fade = clamp(input.elapsed, 0, 1024) * 5;
+    const i32 fade = clamp(input.elapsed(), 0, 1024) * 5;
     for (u32 l = 0; l < kLanes; ++l) {
         const i32 glow = field(w[kActivity], l, 1) ? 1024 : static_cast<i32>(state.glow[l]) - fade;
-        state.glow[l] = static_cast<u16>(input.reduced_motion && !field(w[kActivity], l, 1) ? 0 : clamp(glow, 0, 1024));
+        state.glow[l] = static_cast<u16>(input.reducedMotion() && !field(w[kActivity], l, 1) ? 0 : clamp(glow, 0, 1024));
     }
 
     for (u32 i = kHighlight; i < kNodes; ++i) hide(frame, i);

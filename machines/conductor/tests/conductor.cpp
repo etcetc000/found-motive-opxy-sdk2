@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
-using namespace conductor;
+using namespace fmconductor;
 
 static int failures = 0;
 static void check(bool ok, const char* what) {
@@ -212,7 +212,8 @@ static void tick(u32 ticks96, bool playing) {
     std::memset(&overlay, 0, sizeof overlay);
     input.transport.ticks96 = ticks96;
     input.transport.playing = playing;
-    control(state, input, overlay);
+    opxy::track_control::Overlay out{overlay, {false, true, false}};
+    control(state, opxy::track_control::Input{input}, out);
     input.page_key = 0;
     input.turn_count = 0;
 }
@@ -510,6 +511,7 @@ static void sustaining() {
     // Kit 039 presence: per song, the bar perc first plays; per hook, whether
     // the counter-melody answered.
     u32 songs = 0, perc_early = 0, hooks = 0, hooks_answered = 0, song_now = ~0u, hook_key = ~0u;
+    bool gate_ok = true;
     bool perc_seen = false, hook_answered = false;
     tick(0, false);
     for (u32 t = 0; t < 700u * kBarTicks; t += 6) {
@@ -530,6 +532,9 @@ static void sustaining() {
         for (u32 n = 0; n < overlay.note_count; ++n) {
             const opxy::control::Note& note = overlay.notes[n];
             const u32 k = note.track & 7, us = note.length_us;
+            // The default song routes drums and percussion to tracks 1 and 2.
+            gate_ok = gate_ok && note.track < 8 &&
+                      note.reserved == (k < 2 ? 0 : opxy::control::note_held);
             if (k == 1 && !perc_seen) { perc_seen = true; perc_early += at.bar < 15; }  // 15 bars: 40 s at 90 BPM
             if (k == 7 && at.section == kHook) hook_answered = true;
             ++count[k];
@@ -543,6 +548,7 @@ static void sustaining() {
             if (k == 3) long_keys += us >= 1000000;
         }
     }
+    check(gate_ok && count[0] && count[1] && count[3], "only melodic lanes use held gates");
     const u32 lanes[5] = {2, 3, 5, 6, 7};  // tracks 3, 4, 6, 7, 8
     for (u32 i = 0; i < 5; ++i) {
         const u32 k = lanes[i];

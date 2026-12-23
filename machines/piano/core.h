@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/audio.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
 
 namespace piano {
 // One mono voice: six modal partials on two slightly detuned strings, plus a

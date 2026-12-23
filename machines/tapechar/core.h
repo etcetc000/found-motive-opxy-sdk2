@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/effect.hpp>
+#include <opxy/effect/Effect.hpp>
 
 namespace tapechar {
 // Smoothed knobs, the write head, LFO phases and filter states. The stereo

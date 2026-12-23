@@ -1,5 +1,6 @@
 #pragma once
-#include <opxy/draw.hpp>
+#include <opxy/ui/Drawing.hpp>
+#include <opxy/ui/MachineScreen.hpp>
 
 namespace upright {
 // Matches resources.display in definition.json: paths, points, nodes, texts, palette.
@@ -7,7 +8,6 @@ namespace upright {
 // stopping the string; 3..5 the rings that spread from the bridge.
 using Frame = opxy::draw::Frame<2, 32, 6, 0, 6>;
 struct DisplayState {
-    opxy::draw::NoteTracker notes;  // held-note events
     opxy::u32 track, initialized, serial;
     opxy::u32 key;          // path geometry key
     opxy::u32 next;         // next ring
@@ -18,5 +18,5 @@ struct DisplayState {
     opxy::u32 phase[4];     // vibration phase, tenths of a degree
     opxy::i32 ring[3];      // Q10 age of each ring (1024 = gone)
 };
-static_assert(sizeof(DisplayState) == 92, "upright display state");
+static_assert(sizeof(DisplayState) == 76, "upright display state");
 }

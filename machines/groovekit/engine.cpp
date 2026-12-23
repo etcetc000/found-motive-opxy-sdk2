@@ -5,7 +5,7 @@
 #include "loud.hpp"
 
 namespace { const opxy::i32 kLoud_groovekit = loud::gain_q31(2.2387); }  // +7 dB
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Groove Kit (kit 015): a sampled acoustic kit (CC0 recordings from
 // Virtuosity Drums by Versilian Studios and Karoryfer Lecolds, baked by tools/kit015_samples.py and

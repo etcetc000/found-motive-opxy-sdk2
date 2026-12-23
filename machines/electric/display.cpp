@@ -5,8 +5,7 @@
 // one, down then up on alternate strums, at the speed Strum sets, and each
 // string swings at its own rate, wider on the bass side, then rings out. In
 // Notes mode each key plucks one string, taking turns like the round robin.
-// The pick follows the strum across the strings; Touch turns it into a
-// fingertip. Every start sends a ring out of the sound hole. A held chord keeps
+// The pick follows the strum across the strings. Every start sends a ring out of the sound hole. A held chord keeps
 // the strings shimmering. Page 1 headers name the Key (with "m" for the minor
 // modes), the Mode and the Pattern. Reduced motion keeps everything still.
 // Inspired by the animated screens of Max Mockett's OP-XY machines; drawn new.
@@ -21,21 +20,21 @@ u32 step_of(i32 q31, u32 count) {
     const u32 s = ((q31 < 0 ? 0u : u32(q31) >> 16) * count) >> 15;
     return s < count ? s : count - 1u;
 }
-const char* const kModeText[7] = {"major", "minor", "maj7", "min7", "maj add", "min add", "notes"};
+const char* const kModeText[8] = {"major", "minor", "maj7", "min7", "maj add", "min add", "notes", "lead"};
 const char* const kKeyText[12] = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"};
-const char* const kPatternText[30] = {"folk 8", "pop 4a", "ballad", "pop 4b", "island", "pop 4c", "neosoul", "pop 3a", "regton", "pop 3b", "waltz", "rock 4a", "pop 16", "rock 4b", "slowarp", "rock 4c", "muted", "rock 3a", "single", "rock 3b", "travis", "alt 4a", "arp bal", "alt 4b", "roll", "alt 4c", "p-i-m-a", "alt 3a", "slowpik", "alt 3b"};
-void headers(Frame& frame, const Input& input) {
-    const u32 mode = step_of(input.slots[1], 7);
+const char* const kPatternText[40] = {"folk 8", "pop 4a", "ballad", "pop 4b", "island", "pop 4c", "neosoul", "pop 3a", "regton", "pop 3b", "waltz", "rock 4a", "pop 16", "rock 4b", "slowarp", "rock 4c", "muted", "rock 3a", "single", "rock 3b", "travis", "alt 4a", "arp bal", "alt 4b", "roll", "alt 4c", "p-i-m-a", "alt 3a", "slowpik", "alt 3b", "riff 4a", "riff 4b", "riff 4c", "riff 4d", "riff 3a", "riff 3b", "alt r4a", "alt r4b", "alt r3a", "alt r3b"};
+void headers(Frame& frame, const opxy::SynthScreenInput& input) {
+    const u32 mode = step_of(input.slots()[1], 8);
     char key[4] = {0, 0, 0, 0};
-    const char* name = kKeyText[step_of(input.slots[0], 12)];
+    const char* name = kKeyText[step_of(input.slots()[0], 12)];
     u32 n = 0;
     while (name[n] && n < 2) { key[n] = name[n]; ++n; }
     if ((mode & 1u) && mode < 6u) key[n] = 'm';
     for (u32 i = 0; i < 4; ++i) {
-        const u32 shown = input.shown[i];
+        const u32 shown = input.shown(i);
         header(frame, i, shown == 0u ? key : shown == 1u ? kModeText[mode]
-                       : shown == 2u ? kPatternText[step_of(input.slots[2], 30)]
-                       : shown == 4u ? (input.slots[4] < 1073741824 ? "finger" : "pick") : "");
+                       : shown == 2u ? kPatternText[step_of(input.slots()[2], 40)]
+                       : "");
     }
 }
 // String rows in path units (the paths are drawn at scale 2, so 2 px a unit),
@@ -60,7 +59,7 @@ void pair(Frame::path_type& path, const DisplayState& s, u32 a, bool still) {
         }
     }
 }
-// The pick, a rounded triangle, or with Touch on finger a soft round tip.
+// The electric guitar always uses a pick.
 void pick(Frame::path_type& path, bool finger) {
     for (u32 i = 0; i < 32; ++i) {
         const i32 a = i32(i) * 3600 / 32;
@@ -73,7 +72,6 @@ void pick(Frame::path_type& path, bool finger) {
 }
 
 inline void display_reset(DisplayState& state) {
-    state.notes.reset();
     state.track = state.initialized = state.serial = 0;
     state.key = 1;
     state.next = 0;
@@ -84,25 +82,24 @@ inline void display_reset(DisplayState& state) {
 }
 
 // Always inlined: a stand-alone copy would land in a COMDAT group, which the kit linker refuses.
-[[gnu::always_inline]] inline void display(DisplayState& state, const Input& input, Frame& frame) {
-    const i32 elapsed = clamp(input.elapsed, 0, 102);
-    state.notes.update(input);
-    if (!state.initialized || state.track != input.track) {
+[[gnu::always_inline]] inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
+    const i32 elapsed = clamp(input.elapsed(), 0, 102);
+    if (!state.initialized || state.track != input.track().firmwareIndex()) {
         for (u32 i = 0; i < 6; ++i) { state.amp[i] = 0; state.wait[i] = -1; }
         for (u32 i = 0; i < 4; ++i) state.ring[i] = 1024;
-        state.serial = input.note_serial;
+        state.serial = input.noteSerial();
     }
     state.initialized = 1;
-    state.track = input.track;
-    const bool held = input.held_notes && input.held_notes != notes_unavailable;
-    const bool still = input.reduced_motion != 0;
-    const bool notes = step_of(input.slots[1], 7) == 6u;
-    const bool finger = input.slots[4] < 1073741824;
+    state.track = input.track().firmwareIndex();
+    const bool held = input.heldNotes().valueOr(0u) != 0;
+    const bool still = input.reducedMotion() != 0;
+    const bool notes = step_of(input.slots()[1], 8) >= 6u;
+    constexpr bool finger = false;
     // Strum: 4 to 40 ms between strings; Human loosens the spacing.
-    const i32 gap = 4 + frac10(input.slots[7]) * 36 / 1024;
-    const i32 loose = frac10(input.slots[3]);
-    if (input.note_serial != state.serial) {
-        state.serial = input.note_serial;
+    const i32 gap = 4 + frac10(input.slots()[7]) * 36 / 1024;
+    const i32 loose = frac10(input.slots()[3]);
+    if (input.noteSerial() != state.serial) {
+        state.serial = input.noteSerial();
         if (notes) {
             const u32 str = kOrder[state.next % 6u];
             state.wait[str] = 0;
@@ -139,9 +136,9 @@ inline void display_reset(DisplayState& state) {
     pick(frame.paths[3], finger);
     state.key = state.key + 1u ? state.key + 1u : 1u;
     for (u32 p = 0; p < 4; ++p) frame.paths[p].key = state.key;
-    place(frame, 0, 240 * unit, 128 * unit, 2 * unit, 2, stroke);
-    place(frame, 1, 240 * unit, 128 * unit, 2 * unit, 0, stroke);
-    place(frame, 2, 240 * unit, 128 * unit, 2 * unit, 3, stroke);
+    place(frame, 0, 240 * unit, 128 * unit, 2 * unit, 2, Paint::stroke);
+    place(frame, 1, 240 * unit, 128 * unit, 2 * unit, 0, Paint::stroke);
+    place(frame, 2, 240 * unit, 128 * unit, 2 * unit, 3, Paint::stroke);
     // The pick rests above the strings, sweeps across them through a strum
     // (about a quarter second at the slowest) and drifts back.
     const i32 sweep_time = gap * 6 * 1024 / 1000 + 40;
@@ -152,12 +149,12 @@ inline void display_reset(DisplayState& state) {
     const i32 y = travel ? from + (to - from) * t / 1024 : 76;
     const i32 py = (travel ? y : 76) * unit;
     const i32 px = (296 + (travel >> 7)) * unit;
-    place(frame, 3, px, py, unit, finger ? 2 : 3, stroke);
+    place(frame, 3, px, py, unit, finger ? 2 : 3, Paint::stroke);
     turn(frame, 3, rotation(still ? 300 : 300 + (state.down ? -1 : 1) * (travel >> 3)));
     for (u32 i = 0; i < 4; ++i) {
         const i32 age = state.ring[i];
         if (age >= 1024) { hide(frame, 4 + i); continue; }
-        place(frame, 4 + i, 200 * unit, 128 * unit, unit + age, age < 300 ? 0 : age < 600 ? 1 : age < 850 ? 4 : 5, stroke);
+        place(frame, 4 + i, 200 * unit, 128 * unit, unit + age, age < 300 ? 0 : age < 600 ? 1 : age < 850 ? 4 : 5, Paint::stroke);
     }
     headers(frame, input);
 }

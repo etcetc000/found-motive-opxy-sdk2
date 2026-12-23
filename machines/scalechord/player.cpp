@@ -1,4 +1,4 @@
-#include <opxy/player.hpp>
+#include <opxy/player/Player.hpp>
 
 // Scale & Chord note player for the OP-XY.
 //
@@ -281,9 +281,8 @@ u32 lit_mask(const Scale& scale) {
 // steps() reads bit 16 and above, so Key and Mode stay put.
 //
 // State is cleared on select and is not stored in the project. press() reads
-// this packing only while State is still clear. The player-layer knob hook
-// rewrites the high half of a reshaped word and keeps the low 16 bits, but it
-// does not write this signature. Turning a knob on the device therefore does
+// this packing only while State is still clear. SDK 2 can replace the entire word
+// when you edit an enum. It does not write this signature. Turning a knob on the device therefore does
 // not save the per-degree table. After a reload with no signature, every
 // degree uses the Variation knob. A project that already holds the signature
 // plays back the packed table.

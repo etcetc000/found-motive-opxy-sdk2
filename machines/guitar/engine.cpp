@@ -8,7 +8,7 @@
 // Kit 019 make-up: strums +8 dB, fingerpicking patterns (sparser) +10 dB,
 // Notes +4 dB (its voices sum, so chords would pass full scale).
 namespace { const opxy::i32 kLoud_guitar[3] = {loud::gain_q31(2.5119), loud::gain_q31(3.1623), loud::gain_q31(1.5849)}; }
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Guitar (kit 016): a sampled steel-string acoustic (Martin HD28 Vintage,
 // recorded by Jeff Learman for the Discord SFZ GM Bank, CC0; baked by

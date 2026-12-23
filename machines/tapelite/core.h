@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/effect.hpp>
+#include <opxy/effect/Effect.hpp>
 
 namespace tapelite {
 // One captured loop: where it starts in the ring, how long it is, where the
