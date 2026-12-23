@@ -63,6 +63,37 @@ int main() {
     cloudpad::Voice v;
     opxy::i32 p[8];
 
+    // Reuse the same voice with different sample rates and the default rate.
+    const unsigned rates[] = {22050, 48000, 96000, 0};
+    bool rate_ok = true;
+    for (unsigned rate : rates) {
+        opxy::SampleView source{g_data, kRate * 2, rate, 1};
+        cloudpad::initialize(v, source);
+        cloudpad::start(v);
+        params(p, 0, 0, 0, 0, 0.5, false, 0);
+        render(v, source, p, 4, cloudpad::kC4, 0, kRate * 2);
+        const auto expected = cloudpad::div_q16(rate ? rate : kRate, kRate);
+        rate_ok &= v.head == ((expected >> 2) * 256 >> 16);
+    }
+    check(rate_ok, "the playhead follows the rate of each new sample");
+
+    cloudpad::initialize(v, view);
+    bool windows_ok = true;
+    for (unsigned size = 0; size < 16; ++size) {
+        cloudpad::start(v);
+        params(p, 0, size / 15.0, 1, 0, 0.5, true, 0);
+        render(v, view, p, 1, cloudpad::kC4, 0, kRate * 2);
+        const unsigned frames = cloudpad::kSizeMs[size] * 441u / 10u;
+        windows_ok &= v.grain[0].left == frames - 64 && v.grain[0].phase_inc == 0xffffffffu / frames;
+    }
+    check(windows_ok, "all grain lengths retain the original window phase step");
+    cloudpad::start(v);
+    render(v, view, p, 1, cloudpad::kC4, 0, 500);
+    const auto& short_grain = v.grain[0];
+    check(short_grain.active && short_grain.left + 64 < 500 &&
+          short_grain.phase_inc == 0xffffffffu / (short_grain.left + 64u),
+          "a short region uses the actual grain length");
+
     params(p, 0.2, 0.5, 0.5, 0, 0.5, false, 0);
     cloudpad::initialize(v, view);
     render(v, view, p, 10, cloudpad::kC4, 100, 120);

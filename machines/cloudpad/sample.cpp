@@ -22,19 +22,20 @@ static const u32 kMaxRatio = 8u << 16;  // read speed cap, Q16
 
 struct Grain {
     const opxy::i16* ptr;  // current frame
-    u32 left;      // samples until the window closes
-    u32 frac;      // Q16 fraction
+    opxy::u16 left;  // At most 500 ms at 44100 Hz, or 22050 samples.
+    opxy::u16 frac;  // Q16 fraction
     u32 step;      // Q16 read speed
     u32 phase;     // window phase, 2^32 per grain
     u32 phase_inc;
-    i32 gain_l, gain_r;  // Q15
-    u32 delay;     // first sample of this block it plays
+    opxy::i16 gain_l, gain_r;  // Q15, at most 26214
+    opxy::u8 delay;            // first frame in the block, 0..63
     bool reverse;
     bool active;
 };
 
 struct Voice {
     opxy::SampleView sample;
+    u32 rate_q16;   // Fixed for the lifetime of this sample binding.
     Grain grain[kGrains];
     u32 head;       // playhead offset in the region, frames
     u32 head_frac;  // Q16
@@ -50,8 +51,11 @@ struct Voice {
 // through their windows as if it had been playing, under a 3 ms fade-in.
 static const u32 kFade = 128;
 
+static u32 div_q16(u32 num, u32 den);
+
 void initialize(Voice& voice, const opxy::SampleView& sample) {
     voice.sample = sample;
+    voice.rate_q16 = div_q16(sample.rate ? sample.rate : 44100, 44100);
     voice.rng = 0x1234567u;
     for (u32 g = 0; g < kGrains; ++g) voice.grain[g].active = false;
     voice.head = voice.head_frac = 0;
@@ -153,9 +157,9 @@ static void render_grain(Grain& gr, i32* acc_l, i32* acc_r) {
         return;
     }
     gr.ptr = ptr;
-    gr.frac = frac;
+    gr.frac = opxy::u16(frac);
     gr.phase = phase;
-    gr.left -= n;
+    gr.left = opxy::u16(gr.left - n);
     gr.delay = 0;
 }
 
@@ -168,7 +172,15 @@ struct Pad {
 };
 static const u32 kDefaultSize = 8, kDefaultDensity = 5, kDefaultSpray = 1;
 // Grain length per Size step, in ms (about 20 to 500).
-static const opxy::u16 kSizeMs[16] = {20, 28, 40, 55, 75, 100, 130, 165, 200, 240, 280, 320, 360, 400, 450, 500};
+static constexpr opxy::u16 kSizeMs[16] = {20, 28, 40, 55, 75, 100, 130, 165, 200, 240, 280, 320, 360, 400, 450, 500};
+// Each size step has a fixed Hann window. Short regions can shorten a grain.
+struct WindowSteps {
+    u32 phase[16]{};
+    constexpr WindowSteps() {
+        for (u32 i = 0; i < 16; ++i) phase[i] = 0xffffffffu / (kSizeMs[i] * 441u / 10u);
+    }
+};
+static constexpr WindowSteps kWindowSteps{};
 // Grains sounding at once per Density step, Q10, and 1/sqrt of it (Q15, a little hot).
 static const opxy::u16 kDensity[8] = {2, 3, 4, 6, 8, 10, 12, 16};
 static const opxy::u16 kDensityGain[8] = {26214, 21404, 18536, 15134, 13107, 11723, 10702, 9268};
@@ -255,8 +267,7 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
 
     // Read speed: the sample rate times the pad, live, track and drum-key
     // transposition, as Vocal Tune plays the drum page.
-    const u32 rate = s.rate ? s.rate : 44100;
-    const u32 rate_q16 = div_q16(rate, 44100);
+    const u32 rate_q16 = voice.rate_q16;
     const i32 cents = block.region.pitch_cents + live_offset(live_parameter(p, 0), 1200) +
                       block.track_transpose * 100 + block.drum_transpose * 100;
     u32 ratio = mul_q16(rate_q16 > kMaxRatio ? kMaxRatio : rate_q16, cents_ratio(cents));
@@ -296,6 +307,8 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
     u32 lead = voice.primed ? 1u : overlap;
     if (lead > kGrains) lead = kGrains;
     voice.primed = 1;
+    // All new grains share the same centre before the random offset.
+    const u32 where = (t < 64 || lead > 1) ? (position * (length >> 10) + voice.head) % length : 0u;
     while (t < 64 || lead > 1) {
         const u32 ahead = t < 64 ? 0u : --lead;
         for (u32 g = 0; g < kGrains; ++g) {
@@ -322,7 +335,6 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
             const u32 range = length - gspan - 2;
             // Centre: position + playhead, plus position spray up to +-1/4 region.
             const i32 jitter = (rand_bi(voice) * spray_pos) >> 10;
-            const u32 where = (position * (length >> 10) + voice.head) % length;
             i32 at = i32(where) + i32(length >> 12) * jitter;
             while (at < 0) at += i32(length);
             while (at >= i32(length)) at -= i32(length);
@@ -332,18 +344,18 @@ void render_sample(Voice& voice, const opxy::SampleBlock& block) {
             gr.ptr = s.data + first * (s.channels == 2 ? 2 : 1);
             gr.frac = 0;
             gr.step = step;
-            gr.phase_inc = 0xffffffffu / gsize;  // once per grain
+            gr.phase_inc = gsize == size ? kWindowSteps.phase[si] : 0xffffffffu / gsize;
             const u32 skip = ahead ? gsize * ahead / overlap : 0u;  // gsize < 2^16, ahead < 16
-            gr.left = gsize - skip;
+            gr.left = opxy::u16(gsize - skip);
             gr.phase = gr.phase_inc * skip;
             // Pan spray: equal power.
             i32 pan = 128 + ((rand_bi(voice) * spray_pan) >> 10);  // 0..256
             if (pan < 0) pan = 0;
             if (pan > 256) pan = 256;
-            gr.gain_l = (kQuarterSine[256 - pan] * gain) >> 15;
-            gr.gain_r = (kQuarterSine[pan] * gain) >> 15;
-            if (channels == 1) gr.gain_l = gr.gain_r = gain;
-            gr.delay = ahead || t < 0 ? 0 : u32(t);
+            gr.gain_l = opxy::i16((kQuarterSine[256 - pan] * gain) >> 15);
+            gr.gain_r = opxy::i16((kQuarterSine[pan] * gain) >> 15);
+            if (channels == 1) gr.gain_l = gr.gain_r = opxy::i16(gain);
+            gr.delay = ahead || t < 0 ? 0 : opxy::u8(t);
             gr.active = true;
             break;
         }
