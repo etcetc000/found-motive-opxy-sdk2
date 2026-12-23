@@ -105,6 +105,15 @@ class BackupCheck(unittest.TestCase):
         self.build(["fmchoir", "fmconductor", "tapechar", "scalechord"])
         self.assertIn("maps to effect 28", self.report()[1])
 
+    def test_fixed_owner(self):
+        self.target["tapechar"] = {"effect": 1, "page": 21}
+        self.build()
+        with self.assertRaises(ValueError):
+            self.report()
+        self.target["ringmod"] = self.target.pop("tapechar")
+        self.build()
+        self.assertIn("falls back to no effect", self.report()[1])
+
     def test_player_part(self):
         doc = pr.parse(self.side.read_bytes())
         doc["sections"][pr.PARTS] = {"version": 1, "players": {"bytes": 1, "crc32": "00000000"}}

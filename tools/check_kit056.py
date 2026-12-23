@@ -30,11 +30,12 @@ def audit(pr, project, destination, original=None):
     if not isinstance(linked, list) or not linked or not all(isinstance(k, str) and k in numbers for k in linked):
         raise ValueError("The linked machines do not match the destination layout.")
     layout = {name: numbers[name] for name in linked}
-    from tooling.machines import check_identity, occupied
+    from tooling.machines import assign_numbers, check_identity
 
     # Legacy layouts can retain assignments that the current SDK no longer issues.
     rules = pr.config()["identities"]
-    claimed = set()
+    # Ask the allocator about collisions with fixed owners, even if absent.
+    _, allocated = assign_numbers([], layout)
     for name, row in layout.items():
         kind = slot(row)
         if kind == "engine":
@@ -43,10 +44,8 @@ def audit(pr, project, destination, original=None):
             check_identity(rules, kind, row)
         except ValueError as error:
             raise ValueError(f"Invalid destination assignment for {name}. {error}") from error
-        for pair in occupied(rules, row):
-            if pair in claimed:
-                raise ValueError(f"More than one linked machine uses {pair[0]} {pair[1]}.")
-            claimed.add(pair)
+        if allocated.get(name) != row:
+            raise ValueError(f"The SDK would reassign {name}. Check the destination layout.")
     players = None
     if original is not None:
         before = pr.read_layout(original)
