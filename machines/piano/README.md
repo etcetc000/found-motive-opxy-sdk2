@@ -4,7 +4,7 @@
 
 Kit 056 used engine 206 and page 88. SDK 2 assigns these at build time.
 Keep the original firmware and project. Check the layout before loading a copy.
-If the numbers differ, select Piano in a new project and restore your settings there.
+If the numbers differ, select FM Piano in a new project and restore your settings there.
 
 The portable quadrature loop uses the Kit 056 reference calculation. It replaces
 the Blackfin assembly helper. The earlier CPU figures below do not apply to this build.
