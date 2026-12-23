@@ -433,9 +433,13 @@ void play(Voice& v, opxy::Output out, u32 from, u32 to, opxy::Parameters p) {
         u32 w = s.write, kill = s.kill, noise = v.noise;
         i32 peak = 0;
         opxy::i16* line = s.line;
+        // The delay stays between two samples and one ring minus four.
+        // The write cannot change the tap we carry to the next sample.
+        i32 x1 = line[(w - whole - 1u) & kLineMask];
         for (; i < to; ++i) {
-            const i32 x0 = line[(w - whole) & kLineMask], x1 = line[(w - whole - 1u) & kLineMask];
+            const i32 x0 = line[(w - whole) & kLineMask];
             const i32 x = x0 + (((x1 - x0) * frac) >> 8);
+            x1 = x0;
             lowp += ((x - lowp) * c) >> 15;
             i32 y = (lowp * fb) >> 16;
             if (left > 0) {

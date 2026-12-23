@@ -2,6 +2,7 @@
 #include <cstdio>
 
 int main() {
+    unsigned signature = 2166136261u;
     for (unsigned i = 0; i < 42; ++i) {
         electric::Voice voice{};
         electric::Shared shared{};
@@ -18,7 +19,10 @@ int main() {
         for (unsigned block = 0; block < 420; ++block) {
             const opxy::Transport transport{1200, block * 64 * 192 / 44100, true};
             electric::render(voice, shared, 1, output, params, pitch, transport);
-            for (auto sample : output) if (sample) audible = true;
+            for (auto sample : output) {
+                if (sample) audible = true;
+                signature = (signature ^ unsigned(sample)) * 16777619u;
+            }
         }
         const unsigned expected = i >= 30 ? i : i % 2 ? 15 + i / 2 : i / 2;
         if (!audible || (i < 40 && voice.pattern != expected)) {
@@ -26,6 +30,11 @@ int main() {
             return 1;
         }
         electric::destroy(voice, shared, 1);
+    }
+    // Output before reusing the interpolation tap, including every pattern and both extra modes.
+    if (signature != 0x857bdef5u) {
+        std::puts("Check Electric output across delay wraps and strums.");
+        return 1;
     }
     return 0;
 }
