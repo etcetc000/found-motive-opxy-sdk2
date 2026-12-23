@@ -373,7 +373,9 @@ static void controlling() {
     check(bytes == 4 + sizeof(Song), "the song saves whole");
     static ControlState loaded;
     std::memset(&loaded, 0, sizeof loaded);
+    control_reset(loaded);
     control_load(loaded, data, bytes);
+    check(loaded.take == take_of(state.song.seed, 0, 0), "the stopped preview uses the restored seed");
     check(std::memcmp(&loaded.song, &state.song, sizeof(Song)) == 0, "a saved song loads back");
     data[0] ^= 4;
     control_load(loaded, data, bytes);
@@ -421,7 +423,10 @@ static void controlling() {
         set_song_option(options, kTestSlot, 0);
         check(start_mode(options) == 1 && !test_note(options), "the options change on their own");
     }
+    loaded.song.seed = 9876;
+    control_reset(loaded);
     control_load(loaded, data, 0);
+    check(loaded.take == take_of(0, 0, 0), "an empty project clears the previous preview");
     check(loaded.song.lanes[1].main[kRoleSlot] == kBass, "a project without data starts with the default song");
 }
 
