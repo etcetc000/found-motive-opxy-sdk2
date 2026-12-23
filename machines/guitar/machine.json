@@ -1,11 +1,7 @@
 {
   "schema": 1,
-  "sdk": "1.3",
+  "sdk": "^2.0",
   "kind": "synth",
   "description": "Warm close-mic acoustic guitar from per-note Martin samples. Keys strum diatonic or borrowed chords in a tempo-locked pattern.",
-  "identity": {
-    "engine": 63,
-    "page": 96
-  },
   "presets": "presets"
 }

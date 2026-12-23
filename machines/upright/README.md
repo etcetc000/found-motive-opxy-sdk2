@@ -1,5 +1,13 @@
 # Upright Bass
 
+## SDK 2 migration
+
+Use an SDK build with synth transport support (Open-XY #884).
+Kit 056 used engine 251 and page 93. SDK 2 assigns these numbers at build time.
+Compare the layouts before you open a copy of a project. Keep the original project and firmware.
+If the assignments differ, select `upright` in a new project and restore your settings there.
+Check tempo, start position and pattern timing before you save.
+
 A woody plucked upright bass, synthesized with a Karplus-Strong string (no
 samples): a finger pluck of coloured noise and a half-sine thump into a
 damped delay loop, with a short finger click on top, slides into notes and a

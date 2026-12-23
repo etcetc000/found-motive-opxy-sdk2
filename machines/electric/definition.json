@@ -1,8 +1,7 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "electric",
   "name": "Electric",
-  "deviceName": "electric",
   "press": "page",
   "parameters": [
     {
@@ -12,21 +11,59 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "C",
-          "Db",
-          "D",
-          "Eb",
-          "E",
-          "F",
-          "Gb",
-          "G",
-          "Ab",
-          "A",
-          "Bb",
-          "B"
+          {
+            "id": "c",
+            "label": "C"
+          },
+          {
+            "id": "db",
+            "label": "Db"
+          },
+          {
+            "id": "d",
+            "label": "D"
+          },
+          {
+            "id": "eb",
+            "label": "Eb"
+          },
+          {
+            "id": "e",
+            "label": "E"
+          },
+          {
+            "id": "f",
+            "label": "F"
+          },
+          {
+            "id": "gb",
+            "label": "Gb"
+          },
+          {
+            "id": "g",
+            "label": "G"
+          },
+          {
+            "id": "ab",
+            "label": "Ab"
+          },
+          {
+            "id": "a",
+            "label": "A"
+          },
+          {
+            "id": "bb",
+            "label": "Bb"
+          },
+          {
+            "id": "b",
+            "label": "B"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 0,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "mode",
@@ -35,17 +72,43 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "major",
-          "minor",
-          "maj7",
-          "min7",
-          "maj add",
-          "min add",
-          "notes",
-          "lead"
+          {
+            "id": "major",
+            "label": "major"
+          },
+          {
+            "id": "minor",
+            "label": "minor"
+          },
+          {
+            "id": "maj7",
+            "label": "maj7"
+          },
+          {
+            "id": "min7",
+            "label": "min7"
+          },
+          {
+            "id": "majAdd",
+            "label": "maj add"
+          },
+          {
+            "id": "minAdd",
+            "label": "min add"
+          },
+          {
+            "id": "notes",
+            "label": "notes"
+          },
+          {
+            "id": "lead",
+            "label": "lead"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 1,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "pattern",
@@ -54,49 +117,171 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "folk 8",
-          "pop 4a",
-          "ballad",
-          "pop 4b",
-          "island",
-          "pop 4c",
-          "neosoul",
-          "pop 3a",
-          "regton",
-          "pop 3b",
-          "waltz",
-          "rock 4a",
-          "pop 16",
-          "rock 4b",
-          "slow arp",
-          "rock 4c",
-          "muted",
-          "rock 3a",
-          "single",
-          "rock 3b",
-          "travis",
-          "alt 4a",
-          "arp bal",
-          "alt 4b",
-          "roll",
-          "alt 4c",
-          "p-i-m-a",
-          "alt 3a",
-          "slowpik",
-          "alt 3b",
-          "riff 4a",
-          "riff 4b",
-          "riff 4c",
-          "riff 4d",
-          "riff 3a",
-          "riff 3b",
-          "alt r4a",
-          "alt r4b",
-          "alt r3a",
-          "alt r3b"
+          {
+            "id": "folk8",
+            "label": "folk 8"
+          },
+          {
+            "id": "pop4A",
+            "label": "pop 4a"
+          },
+          {
+            "id": "ballad",
+            "label": "ballad"
+          },
+          {
+            "id": "pop4B",
+            "label": "pop 4b"
+          },
+          {
+            "id": "island",
+            "label": "island"
+          },
+          {
+            "id": "pop4C",
+            "label": "pop 4c"
+          },
+          {
+            "id": "neosoul",
+            "label": "neosoul"
+          },
+          {
+            "id": "pop3A",
+            "label": "pop 3a"
+          },
+          {
+            "id": "regton",
+            "label": "regton"
+          },
+          {
+            "id": "pop3B",
+            "label": "pop 3b"
+          },
+          {
+            "id": "waltz",
+            "label": "waltz"
+          },
+          {
+            "id": "rock4A",
+            "label": "rock 4a"
+          },
+          {
+            "id": "pop16",
+            "label": "pop 16"
+          },
+          {
+            "id": "rock4B",
+            "label": "rock 4b"
+          },
+          {
+            "id": "slowArp",
+            "label": "slow arp"
+          },
+          {
+            "id": "rock4C",
+            "label": "rock 4c"
+          },
+          {
+            "id": "muted",
+            "label": "muted"
+          },
+          {
+            "id": "rock3A",
+            "label": "rock 3a"
+          },
+          {
+            "id": "single",
+            "label": "single"
+          },
+          {
+            "id": "rock3B",
+            "label": "rock 3b"
+          },
+          {
+            "id": "travis",
+            "label": "travis"
+          },
+          {
+            "id": "alt4A",
+            "label": "alt 4a"
+          },
+          {
+            "id": "arpBal",
+            "label": "arp bal"
+          },
+          {
+            "id": "alt4B",
+            "label": "alt 4b"
+          },
+          {
+            "id": "roll",
+            "label": "roll"
+          },
+          {
+            "id": "alt4C",
+            "label": "alt 4c"
+          },
+          {
+            "id": "pIMA",
+            "label": "p-i-m-a"
+          },
+          {
+            "id": "alt3A",
+            "label": "alt 3a"
+          },
+          {
+            "id": "slowpik",
+            "label": "slowpik"
+          },
+          {
+            "id": "alt3B",
+            "label": "alt 3b"
+          },
+          {
+            "id": "riff4A",
+            "label": "riff 4a"
+          },
+          {
+            "id": "riff4B",
+            "label": "riff 4b"
+          },
+          {
+            "id": "riff4C",
+            "label": "riff 4c"
+          },
+          {
+            "id": "riff4D",
+            "label": "riff 4d"
+          },
+          {
+            "id": "riff3A",
+            "label": "riff 3a"
+          },
+          {
+            "id": "riff3B",
+            "label": "riff 3b"
+          },
+          {
+            "id": "altR4A",
+            "label": "alt r4a"
+          },
+          {
+            "id": "altR4B",
+            "label": "alt r4b"
+          },
+          {
+            "id": "altR3A",
+            "label": "alt r3a"
+          },
+          {
+            "id": "altR3B",
+            "label": "alt r3b"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 2,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "human",
@@ -107,7 +292,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 3,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "tone",
@@ -119,7 +306,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 4,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "room",
@@ -131,7 +320,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 5,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "drive",
@@ -143,7 +334,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 6,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "strum",
@@ -155,19 +348,21 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 7,
+      "unit": "none",
+      "caption": "stock00to99"
     }
   ],
   "presets": {},
   "resources": {
+    "transport": 1,
     "voiceBytes": 18780,
     "voiceAlignment": 4,
     "voiceCapacity": 3,
     "sharedBytes": 76,
     "outputPeakQ31": 1913400192,
-    "transport": 1,
     "display": {
-      "stateBytes": 132,
+      "stateBytes": 116,
       "stateAlignment": 4,
       "paths": 4,
       "points": 32,
@@ -175,5 +370,113 @@
       "texts": 0,
       "palette": 6
     }
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "key",
+        false,
+        [
+          "c",
+          "db",
+          "d",
+          "eb",
+          "e",
+          "f",
+          "gb",
+          "g",
+          "ab",
+          "a",
+          "bb",
+          "b"
+        ]
+      ],
+      [
+        "mode",
+        false,
+        [
+          "major",
+          "minor",
+          "maj7",
+          "min7",
+          "majAdd",
+          "minAdd",
+          "notes",
+          "lead"
+        ]
+      ],
+      [
+        "pattern",
+        false,
+        [
+          "folk8",
+          "pop4A",
+          "ballad",
+          "pop4B",
+          "island",
+          "pop4C",
+          "neosoul",
+          "pop3A",
+          "regton",
+          "pop3B",
+          "waltz",
+          "rock4A",
+          "pop16",
+          "rock4B",
+          "slowArp",
+          "rock4C",
+          "muted",
+          "rock3A",
+          "single",
+          "rock3B",
+          "travis",
+          "alt4A",
+          "arpBal",
+          "alt4B",
+          "roll",
+          "alt4C",
+          "pIMA",
+          "alt3A",
+          "slowpik",
+          "alt3B",
+          "riff4A",
+          "riff4B",
+          "riff4C",
+          "riff4D",
+          "riff3A",
+          "riff3B",
+          "altR4A",
+          "altR4B",
+          "altR3A",
+          "altR3B"
+        ]
+      ],
+      [
+        "human",
+        false,
+        []
+      ],
+      [
+        "tone",
+        false,
+        []
+      ],
+      [
+        "room",
+        false,
+        []
+      ],
+      [
+        "drive",
+        false,
+        []
+      ],
+      [
+        "strum",
+        false,
+        []
+      ]
+    ],
+    "shift": []
   }
 }

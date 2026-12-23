@@ -1,6 +1,6 @@
 #pragma once
-#include <opxy/audio.hpp>
-#include <opxy/transport.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
+#include <opxy/time/Transport.hpp>
 
 namespace guitar {
 // One sounding string: position and step in Q16 frames. A note starts on its

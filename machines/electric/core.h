@@ -1,6 +1,6 @@
 #pragma once
-#include <opxy/audio.hpp>
-#include <opxy/transport.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
+#include <opxy/time/Transport.hpp>
 
 namespace electric {
 // One sounding string (kit 030): a plucked delay loop (Karplus-Strong) read

@@ -7,7 +7,7 @@
 // Kit 030 make-up (louder than Guitar): strums and riffs +10 dB, picking +11 dB,
 // Notes +5 dB, the mono lead +9 dB.
 namespace { const opxy::i32 kLoud_electric[4] = {loud::gain_q31(3.1623), loud::gain_q31(3.5481), loud::gain_q31(1.7783), loud::gain_q31(2.8184)}; }
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 // Electric (kit 030): a plucked electric guitar, every string a physical model
 // (a Karplus-Strong loop with a fractional delay, a loop low-pass and a noise

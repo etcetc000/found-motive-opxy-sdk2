@@ -25,7 +25,7 @@ struct Rig {
     explicit Rig(int pattern, int mode = 0, double all = -1) {
         guitar::initialize(v, s, 3);
         guitar::start(v, s, 3);
-        const double x[8] = {0.5 / 12, (mode + 0.5) / 7, (pattern + 0.5) / 10, 0, 0.4, 0.3, 0.3, 0.4};
+        const double x[8] = {0.5 / 12, (mode + 0.5) / 7, (pattern + 0.5) / guitar::kPatternCount, 0, 0.4, 0.3, 0.3, 0.4};
         for (int i = 0; i < 8; ++i) p[i] = q(all >= 0 && i > 2 ? all : x[i]);
     }
     void run(int note, unsigned from, unsigned blocks) {
@@ -47,10 +47,10 @@ double cents_at(unsigned at, double f0) {
     for (int k = 2; k <= 4; ++k) {
         double best = 0, bc = 0;
         for (int s = -150; s <= 150; ++s) {
-            const double f = k * f0 * std::pow(2.0, s / 12000.0), w = 2 * M_PI * f / 44100.0;
+            const double f = k * f0 * std::pow(2.0, s / 12000.0), w = 2 * 3.14159265358979323846 * f / 44100.0;
             double re = 0, im = 0;
             for (unsigned i = 0; i < n; ++i) {
-                const double h = 0.5 - 0.5 * std::cos(2 * M_PI * i / n), x = out[at + i] * h;
+                const double h = 0.5 - 0.5 * std::cos(2 * 3.14159265358979323846 * i / n), x = out[at + i] * h;
                 re += x * std::cos(w * i); im -= x * std::sin(w * i);
             }
             const double m = re * re + im * im;
@@ -179,7 +179,7 @@ int main() {
     }
     // No clipping: every pattern with every control at both ends.
     opxy::i32 peak = 0;
-    for (int pat = 0; pat < 10; ++pat)
+    for (unsigned pat = 0; pat < guitar::kPatternCount; ++pat)
         for (int e = 0; e < 2; ++e) {
             Rig r(pat, pat % 6, e);
             for (unsigned b = 0; b < 1400; ++b) {

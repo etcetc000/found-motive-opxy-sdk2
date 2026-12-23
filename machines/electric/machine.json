@@ -1,11 +1,7 @@
 {
   "schema": 1,
-  "sdk": "1.3",
+  "sdk": "^2.0",
   "kind": "synth",
   "description": "Plucked electric guitar model through a clean to crunch amp. Strums chords, plays palm-muted power chord riffs, or a mono lead with slides and bends.",
-  "identity": {
-    "engine": 90,
-    "page": 97
-  },
   "presets": "presets"
 }

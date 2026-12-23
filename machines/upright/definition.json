@@ -1,8 +1,7 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "upright",
   "name": "FM Bass",
-  "deviceName": "fm bass",
   "press": "page",
   "parameters": [
     {
@@ -14,7 +13,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 0,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "pluck",
@@ -25,7 +26,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 1,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "slide",
@@ -36,7 +39,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 2,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "level",
@@ -47,7 +52,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 3,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "mode",
@@ -57,12 +64,23 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "play",
-          "major",
-          "minor"
+          {
+            "id": "play",
+            "label": "play"
+          },
+          {
+            "id": "major",
+            "label": "major"
+          },
+          {
+            "id": "minor",
+            "label": "minor"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 4,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "key",
@@ -72,21 +90,59 @@
       "mapping": {
         "kind": "enum",
         "labels": [
-          "C",
-          "Db",
-          "D",
-          "Eb",
-          "E",
-          "F",
-          "Gb",
-          "G",
-          "Ab",
-          "A",
-          "Bb",
-          "B"
+          {
+            "id": "c",
+            "label": "C"
+          },
+          {
+            "id": "db",
+            "label": "Db"
+          },
+          {
+            "id": "d",
+            "label": "D"
+          },
+          {
+            "id": "eb",
+            "label": "Eb"
+          },
+          {
+            "id": "e",
+            "label": "E"
+          },
+          {
+            "id": "f",
+            "label": "F"
+          },
+          {
+            "id": "gb",
+            "label": "Gb"
+          },
+          {
+            "id": "g",
+            "label": "G"
+          },
+          {
+            "id": "ab",
+            "label": "Ab"
+          },
+          {
+            "id": "a",
+            "label": "A"
+          },
+          {
+            "id": "bb",
+            "label": "Bb"
+          },
+          {
+            "id": "b",
+            "label": "B"
+          }
         ]
       },
-      "display": "enum"
+      "slot": 5,
+      "unit": "none",
+      "caption": "enumLabel"
     },
     {
       "id": "feel",
@@ -98,7 +154,9 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 6,
+      "unit": "none",
+      "caption": "stock00to99"
     },
     {
       "id": "decay",
@@ -110,19 +168,21 @@
         "minimum": 0,
         "maximum": 1
       },
-      "display": "percent"
+      "slot": 7,
+      "unit": "none",
+      "caption": "stock00to99"
     }
   ],
   "presets": {},
   "resources": {
+    "transport": 1,
     "voiceBytes": 8344,
     "voiceAlignment": 4,
     "voiceCapacity": 4,
     "sharedBytes": 0,
     "outputPeakQ31": 1913400192,
-    "transport": 1,
     "display": {
-      "stateBytes": 92,
+      "stateBytes": 76,
       "stateAlignment": 4,
       "paths": 2,
       "points": 32,
@@ -130,5 +190,67 @@
       "texts": 0,
       "palette": 6
     }
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "tone",
+        false,
+        []
+      ],
+      [
+        "pluck",
+        false,
+        []
+      ],
+      [
+        "slide",
+        false,
+        []
+      ],
+      [
+        "level",
+        false,
+        []
+      ],
+      [
+        "mode",
+        false,
+        [
+          "play",
+          "major",
+          "minor"
+        ]
+      ],
+      [
+        "key",
+        false,
+        [
+          "c",
+          "db",
+          "d",
+          "eb",
+          "e",
+          "f",
+          "gb",
+          "g",
+          "ab",
+          "a",
+          "bb",
+          "b"
+        ]
+      ],
+      [
+        "feel",
+        false,
+        []
+      ],
+      [
+        "decay",
+        false,
+        []
+      ]
+    ],
+    "shift": []
   }
 }

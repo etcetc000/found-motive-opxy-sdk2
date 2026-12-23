@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 
 // Guitar strum patterns (kit 016), in 96 ticks per quarter note. Original
 // patterns. MIT, copyright 2026 Open-XY contributors.

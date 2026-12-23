@@ -5,7 +5,7 @@
 // 0.63 of full scale (-4 dBFS) the signal passes untouched; above it a
 // quadratic knee (slope 1 at the knee, 0 at the top) bends it into a
 // ceiling at 0.891 of full scale (-1 dBFS), which it can never pass.
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 
 namespace loud {
 // gain / 16 in Q31: kGain(g) for a gain of g (under 16).

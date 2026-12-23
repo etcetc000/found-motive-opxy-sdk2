@@ -1,6 +1,14 @@
 # Guitar
 
-A warm, close-mic acoustic guitar synth for the OP-XY (engine 48, page 96), built with the Open-XY SDK by etcetc000. Pick a Key and a Mode; each key on the keyboard then plays the chord of that scale degree, strummed in a pattern locked to the song tempo. Keys outside the scale play borrowed chords. Every string is a real recorded note of a Martin HD28, tuned to within a cent, so chords are exactly in tune.
+## SDK 2 migration
+
+Use an SDK build with synth transport support (Open-XY #884).
+Kit 056 used engine 63 and page 96. SDK 2 assigns these numbers at build time.
+Compare the layouts before you open a copy of a project. Keep the original project and firmware.
+If the assignments differ, select `guitar` in a new project and restore your settings there.
+Check tempo, start position and pattern timing before you save.
+
+A warm, close-mic acoustic guitar synth for the OP-XY, built with the Open-XY SDK by etcetc000. Pick a Key and a Mode; each key on the keyboard then plays the chord of that scale degree, strummed in a pattern locked to the song tempo. Keys outside the scale play borrowed chords. Every string is a real recorded note of a Martin HD28, tuned to within a cent, so chords are exactly in tune.
 
 ## Controls
 
