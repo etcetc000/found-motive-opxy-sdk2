@@ -5,8 +5,8 @@ the Teenage Engineering OP-XY on top of [open-xy](https://github.com/etcetc000/o
 the open SDK by etcetc000. It is not affiliated with Teenage Engineering. Kieran builds it
 with AI coding tools, and everything here is open for review.
 
-This repository holds the source of everything in **Kit 056**, the final Found Motive
-release, tested on a real OP-XY running stock OS 1.2.1. Kit 056 is installed with a
+The SDK 2 ports start from **Kit 056**. The original kit was tested on an OP-XY
+running OS 1.2.1. That test does not qualify the ports. Kit 056 is installed with a
 web builder at https://foundmotive.com. The builder and all firmware stay outside this
 repository.
 
@@ -42,33 +42,46 @@ And one extension in `extensions/`:
 | --- | --- |
 | `looper` | Four stereo loops on the Aux 5 input, locked to the project's bars. One button record, overdub, undo and redo, clear. Loops save with each project. Needs the SDK changes in `sdk-patches/0001-looper-live-input` and the `loopview` screen machine |
 
-## SDK patches
+## Test the SDK 2 ports
 
-A few things are changes to open-xy itself, not machines. They are in `sdk-patches/`,
-each with a plain English README. **These need upstream open-xy changes** (or the
-machines need adapting to whatever upstream offers instead). The Looper and Conductor's
-held notes cannot work without them. Read `sdk-patches/README.md` first.
+Each machine declares its SDK in machine.json. Use an Open-XY SDK 2 checkout
+with the support changes required by the machines you select. See the machine
+READMEs. Do not apply the archived Kit 056 patches to SDK 2.
 
-## Building
+From this repository, list the ports present on your branch. Then test those ports.
 
-Everything was built against open-xy `staging` at commit
-`487db4cc2617d2327ac4fb0579aa973763debd68` (open-xy VERSION 0.0.7, SDK interface 1.38)
-plus the patches in `sdk-patches/`. Kit 056 is the descendant of Kit 048, which was on
-SDK 1.10. open-xy `staging` has since moved to SDK interface 1.42 and these patches have
-not been rebased onto it.
+~~~sh
+python tools/check_sdk2.py --list
+python tools/check_sdk2.py ../open-xy --jobs 2
+~~~
 
-```sh
-git clone https://github.com/etcetc000/open-xy
-git -C open-xy checkout 487db4cc2617d2327ac4fb0579aa973763debd68
-git clone <this repository> found-motive-opxy
-found-motive-opxy/sdk-patches/apply.sh open-xy
-cd open-xy
-python3 sdk.py test --machine ../found-motive-opxy/machines/piano --cxx /path/to/clang++
-```
+The script prints which legacy machines it skips. It leaves the SDK checkout
+unchanged and runs the SDK test command once for all selected machines.
+Test extensions separately. To check only one port, pass its folder to the SDK.
+For example, on a branch that contains the Piano port, run this from Open-XY.
 
-`tools/check.sh <open-xy>` does the whole set. A native compile adds `--firmware` and
-needs open-xy's pinned Blackfin tools. The last results are in `docs/BUILD-CHECK.md`,
-including four failing machine test files that were already failing in Kit 056.
+~~~sh
+python sdk.py test --machine ../found-motive-opxy/machines/piano
+~~~
+
+## Use an old project safely
+
+Keep the original firmware, projects, presets, samples and recordings together.
+Check the old and new build layouts before opening a project copy. SDK 2 can
+assign different engine, page and effect numbers. Matching names alone do not
+establish compatibility. If an assignment changed, create a new project and
+restore the sounds and settings manually. Keep the original ID with exported
+presets until you know the destination. In particular, FM Choir and FM Conductor
+use fmchoir and fmconductor to avoid unrelated catalog entries. Do not change
+their IDs in a binary save. Compare the sequence, recorded material and sound
+on the copy before saving. Host checks do not verify old project loading.
+
+## Reproduce the original Kit 056 build
+
+Use the original Kit 056 source at 5faa841 and a separate Open-XY checkout at
+487db4cc2617d2327ac4fb0579aa973763debd68. Only that combination uses the
+archived sdk-patches and tools/check.sh. The script modifies that SDK checkout.
+See sdk-patches/README.md and docs/BUILD-CHECK.md for historical results.
 
 Installing on a device is done through open-xy's builder or Found Motive's kit builder,
 using the OS file from your own OP-XY. This repository contains no Teenage Engineering
@@ -80,9 +93,9 @@ power on.
 ```
 machines/           one folder per machine
 extensions/looper/  the Looper extension
-sdk-patches/        changes to open-xy that these need
+sdk-patches/        archived Kit 056 changes for SDK 1
 catalog-drafts/     draft open-xy catalog entries (not submitted)
-tools/              check.sh and the table and sample generators
+tools/              check_sdk2.py and the archived Kit 056 tools
 docs/BUILD-CHECK.md build results and per machine sizes
 LICENSES/           upstream license texts
 CREDITS.md          who made what, thank you

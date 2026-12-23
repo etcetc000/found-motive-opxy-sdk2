@@ -10,6 +10,11 @@ set -e
 here="$(cd "$(dirname "$0")/.." && pwd)"
 sdk="${1:?usage: check.sh /path/to/open-xy [--firmware]}"
 shift || true
+# Reject mixed checkouts before applying historical patches.
+if grep -Eq '"sdk"[[:space:]]*:[[:space:]]*"\^?2\.' "$here"/machines/*/machine.json; then
+    echo "This branch contains SDK 2 machines. Use tools/check_sdk2.py instead." >&2
+    exit 1
+fi
 "$here/sdk-patches/apply.sh" "$sdk"
 cd "$sdk"
 args=""
