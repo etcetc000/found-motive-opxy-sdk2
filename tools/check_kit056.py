@@ -30,17 +30,23 @@ def audit(pr, project, destination, original=None):
     if not isinstance(linked, list) or not linked or not all(isinstance(k, str) and k in numbers for k in linked):
         raise ValueError("The linked machines do not match the destination layout.")
     layout = {name: numbers[name] for name in linked}
+    from tooling.machines import check_identity, occupied
+
+    # Legacy layouts can retain assignments that the current SDK no longer issues.
+    rules = pr.config()["identities"]
     claimed = set()
-    for name, row in numbers.items():
-        key = slot(row)
-        pair = key, row[key]
-        if pair in claimed:
-            raise ValueError(f"More than one destination machine uses {key} {row[key]}.")
-        claimed.add(pair)
-        if key in pr.FALLBACK:
-            limit = pr.NUMBERS if key == "engine" else pr.EFFECT_NUMBERS
-            if not 0 <= row[key] < limit:
-                raise ValueError(f"Invalid destination number for {name}.")
+    for name, row in layout.items():
+        kind = slot(row)
+        if kind == "engine":
+            kind = "sample" if row["page"] in rules["sample_pages"] else "synth"
+        try:
+            check_identity(rules, kind, row)
+        except ValueError as error:
+            raise ValueError(f"Invalid destination assignment for {name}. {error}") from error
+        for pair in occupied(rules, row):
+            if pair in claimed:
+                raise ValueError(f"More than one linked machine uses {pair[0]} {pair[1]}.")
+            claimed.add(pair)
     players = None
     if original is not None:
         before = pr.read_layout(original)
@@ -76,6 +82,9 @@ def audit(pr, project, destination, original=None):
             action = "Recreate the track with" if key in layout.get(port, {}) else "Destination lacks"
             print(f"  {action} {port}.")
 
+    part = pr.part_path(project)
+    if pr.PARTS in doc["sections"] and part.is_file() and part.stat().st_size > 256 * 1024:
+        raise ValueError("The player data file exceeds the firmware limit.")
     status = pr.part_status(doc, project)
     if status and status != "ok":
         print(f"Player data file is {status}. Check the backup.")

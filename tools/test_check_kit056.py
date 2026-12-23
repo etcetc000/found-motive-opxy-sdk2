@@ -91,6 +91,32 @@ class BackupCheck(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.report()
 
+    def test_reserved_numbers(self):
+        for name, key, number in (("tapechar", "effect", 0), ("scalechord", "player", 0),
+                                  ("fmchoir", "engine", 18), ("fmconductor", "page", 0)):
+            with self.subTest(key=key):
+                valid = self.target[name][key]
+                self.target[name][key] = number
+                self.build()
+                with self.assertRaises(ValueError):
+                    self.report()
+                self.target[name][key] = valid
+        self.target["unused"] = {"effect": 0, "page": 21}
+        self.build(["fmchoir", "fmconductor", "tapechar", "scalechord"])
+        self.assertIn("maps to effect 28", self.report()[1])
+
+    def test_player_part(self):
+        doc = pr.parse(self.side.read_bytes())
+        doc["sections"][pr.PARTS] = {"version": 1, "players": {"bytes": 1, "crc32": "00000000"}}
+        self.side.write_bytes(pr.canonical(doc))
+        self.assertIn("file is missing", self.report()[1])
+        part = pr.part_path(self.song)
+        part.write_bytes(b"x")
+        self.assertIn("file is stale", self.report()[1])
+        part.write_bytes(bytes(256 * 1024 + 1))
+        with self.assertRaises(ValueError):
+            self.report()
+
     def test_player_requires_layout(self):
         self.saved = {"tapechar": self.saved["tapechar"], "scalechord": self.saved["scalechord"]}
         self.save()
