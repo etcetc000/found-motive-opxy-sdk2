@@ -70,6 +70,21 @@ class BackupCheck(unittest.TestCase):
         self.assertIn("falls back to no effect", text)
         self.assertIn("player 15 changed or is missing", text)
 
+    def test_conductor_song_record(self):
+        _, text = self.report()
+        self.assertIn("No readable Conductor", text)
+        for version, size in [(2, 188), (3, 188), (4, 200), (4, 188), (5, 200)]:
+            with self.subTest(version=version, size=size):
+                record = (0x434E4430 + version).to_bytes(4, "little") + bytes(size - 4)
+                self.side.write_bytes(pr.companion(self.song.read_bytes(), self.saved, kept={"conductor": record}))
+                code, text = self.report()
+                self.assertEqual(code, 1)
+                self.assertIn("before closing", text)
+                if (version, size) in [(4, 188), (5, 200)]:
+                    self.assertIn("Unknown Conductor", text)
+                else:
+                    self.assertIn(f"{size}-byte Conductor record", text)
+
     def test_bad_companion(self):
         self.song.write_bytes(b"different project")
         with self.assertRaises(ValueError):
