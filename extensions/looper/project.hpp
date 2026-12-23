@@ -15,7 +15,7 @@ struct Shared {
     u32 workspace_bytes, workspace_crc;
     bool detached;
     volatile bool binding_failed;
-    bool temporary, move_on_rename;
+    bool temporary, move_on_rename, renaming;
     char key[key_bytes];       // the open project's loop set; "" for a new, unnamed one
     char renamed_from[key_bytes];
     char loaded_path[path_bytes];
@@ -135,7 +135,7 @@ template <class F> void saved(Shared& s, const char* path, bool measured, u32 by
         char side[path_bytes];
         if (!sidecar_path(path, side, sizeof side)) return;
         if (!measured || !bytes) return;
-        if (!s.key[0]) {
+        if (!s.key[0] || (s.renaming && !s.renamed_from[0])) {
             char backup[path_bytes + 4];
             ::looper::append(backup, sizeof backup, ::looper::append(backup, sizeof backup, 0, side), ".bak");
             F::remove_file(backup);
@@ -155,7 +155,8 @@ template <class F> void saved(Shared& s, const char* path, bool measured, u32 by
     if (!same(k, s.key)) {
         s.move_on_rename = s.temporary;
         s.temporary = false;
-        if (!s.renamed_from[0]) copy(s.renamed_from, s.key, key_bytes);
+        if (!s.renaming) copy(s.renamed_from, s.key, key_bytes);
+        s.renaming = true;
         copy(s.key, k, key_bytes);
         F::barrier();
         s.renames = s.renames + 1;
@@ -168,7 +169,7 @@ template <class F> void loaded(Shared& s, const char* path, bool measured, u32 b
     s.verified = 0;
     s.detached = false;
     s.temporary = false;
-    s.move_on_rename = false;
+    s.move_on_rename = s.renaming = false;
     s.renamed_from[0] = 0;
     s.workspace_bytes = 0;
     s.workspace_crc = 0;

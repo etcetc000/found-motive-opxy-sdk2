@@ -227,7 +227,7 @@ void first_save_as(bool reopen) {
            "Save As before first recording permits a loop save");
 }
 
-void occupied_destination(bool backup) {
+void occupied_destination(bool backup, bool unnamed = false) {
     card_with_projects();
     power_cycle();
     Gui g;
@@ -237,9 +237,12 @@ void occupied_destination(bool backup) {
     EXPECT(record(g, 0, 0) && minus(g) == "saved 1 loop", "prepare an existing destination");
     const std::string target = kFolder + "sets/" + lp::shared().key + ".set";
     const auto saved = fake::files.at(target);
-    open_project(g, "/projects/empty.xy");
-    settle(g);
+    if (unnamed) new_project(g);
+    else open_project(g, "/projects/empty.xy");
     g.blocks(300);
+    settle(g);
+    if (unnamed) EXPECT(!lp::shared().key[0] && record(g, 1, 0), "unsaved loop in unnamed project");
+    const auto audio = unnamed ? contents(g.slot(1)) : std::vector<u32>{};
     const std::string source = lp::shared().key;
     if (backup) {
         fake::files[target + ".bak"] = saved;
@@ -253,6 +256,14 @@ void occupied_destination(bool backup) {
     hook_save("/projects/unused.xy");
     g.blocks(300);
     EXPECT(!X::looper::copy_failed && source != lp::shared().key, "a new destination clears the conflict");
+    if (unnamed) {
+        EXPECT(minus(g) == "saved 1 loop", "save the recording after retry");
+        power_cycle();
+        Gui h;
+        open_project(h, "/projects/unused.xy");
+        EXPECT(load_answer(h) == "loops loaded (1)" && h.slot(1).state() == Slot::kLoop &&
+               contents(h.slot(1)) == audio, "the retry restores the original recording frame for frame");
+    }
 }
 
 void transient_missing_set() {
@@ -694,6 +705,8 @@ void run_all() {
     first_save_as(true);
     occupied_destination(false);
     occupied_destination(true);
+    occupied_destination(false, true);
+    occupied_destination(true, true);
     transient_missing_set();
     new_project_and_rename();
     damaged_files();

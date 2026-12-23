@@ -291,12 +291,12 @@ bool keep_names(const ::looper::SetFile& set) {
 char copy_from[::looper::key_bytes], copy_to[::looper::key_bytes];
 bool copy_pending, copy_failed, no_manifest;
 volatile bool copy_done;
-bool copy_ok, copy_allow_empty, copied_empty, copy_conflict;
+bool copy_ok, copy_allow_empty, copy_conflict;
 u32 copy_posted, copy_ticket;
 bool move_unnamed;
 void copy_set_job(u32 ticket) {
     if (ticket != copy_ticket || copy_done) return;
-    copy_ok = copied_empty = false;
+    copy_ok = false;
     make_folders();
     char from[96], to[96];
     ::looper::set_path(from, sizeof from, copy_from);
@@ -312,22 +312,32 @@ void copy_set_job(u32 ticket) {
     }
     ::looper::SetFile set;
     u32 n = 0;
-    if (::looper::recover_metadata<Pool>(from)) {
+    bool empty = !copy_from[0];
+    if (!empty && ::looper::recover_metadata<Pool>(from)) {
         if (worker::File* f = worker::fileOpen(from, "rb")) {
             n = worker::fileRead(&set, 1, sizeof set, f);
             if (!worker::fileClose(f)) n = 0;
         } else if (copy_allow_empty && !worker::fileExists(from)) {
             // The source and its backup have now been checked again on the card.
-            copied_empty = copy_ok = true;
+            empty = true;
         }
     }
-    if (n == sizeof set && set.magic == ::looper::set_magic && set.count <= ::looper::slots && ::looper::sealed(set)) {
+    if (empty) {
+        // Reserve the name with the same no-overwrite rename as a full set.
+        set = {};
+        set.magic = ::looper::set_magic;
+        set.version = ::looper::set_version;
+        ::looper::seal(set);
+        n = sizeof set;
+    }
+    if (n == sizeof set && set.magic == ::looper::set_magic && set.version == ::looper::set_version &&
+        set.count <= ::looper::slots && ::looper::sealed(set)) {
         worker::File* f = worker::fileOpen(kCopyTemporary, "wb");
         bool ok = f && worker::fileWrite(&set, 1, sizeof set, f) == sizeof set;
         if (f && !worker::fileClose(f)) ok = false;
         // Protect shared WAVs before publishing a second reference to them.
-        if (ok && !move_unnamed) ok = keep_names(set);
-        if (ok) ok = ::looper::replace_metadata<Pool>(kCopyTemporary, to);
+        if (ok && !move_unnamed && set.count) ok = keep_names(set);
+        if (ok) ok = worker::renameFile(kCopyTemporary, to);
         if (!ok) worker::removeFile(kCopyTemporary);
         else {
             copy_ok = true;
@@ -342,7 +352,7 @@ void copy_set_job(u32 ticket) {
 char sidecar_key[::looper::key_bytes];
 void sidecar_job(u32) {
     const auto& project = lp::shared();
-    if (!project.workspace_bytes || project.renamed_from[0] || !lp::same(project.key, sidecar_key)) return;
+    if (!project.workspace_bytes || project.renaming || !lp::same(project.key, sidecar_key)) return;
     lp::Sidecar r;
     for (u32 k = 0; k < sizeof r; ++k) reinterpret_cast<unsigned char*>(&r)[k] = 0;
     r.magic = lp::sidecar_magic;
@@ -412,6 +422,7 @@ void project_tick(u32 now) {
         p.temporary = false;
         p.key[0] = 0;
         p.renamed_from[0] = 0;
+        p.renaming = false;
         want_load = true;
     }
     generation_seen = generation;
@@ -419,11 +430,12 @@ void project_tick(u32 now) {
         worker::barrier();
         copy_pending = false;
         if (copy_ok) {
-            no_manifest = copied_empty;
+            no_manifest = false;
             lp::copy(gui_held_key, copy_to, sizeof gui_held_key);
             copy_failed = false;
             if (!want_load && lp::same(p.key, copy_to)) {
                 p.renamed_from[0] = 0;
+                p.renaming = false;
                 if (p.workspace_bytes) {
                     lp::copy(sidecar_key, copy_to, sizeof sidecar_key);
                     looper_io::post(sidecar_job, 0);
@@ -438,6 +450,7 @@ void project_tick(u32 now) {
                 lp::copy(p.key, copy_from, sizeof p.key);
                 p.temporary = move_unnamed;
                 p.renamed_from[0] = 0;
+                p.renaming = false;
             }
         }
     }
@@ -447,14 +460,15 @@ void project_tick(u32 now) {
     }
     if (p.renames != renames_seen && !copy_pending && gui_save == kIdle && !want_load && gui_load == kLoadIdle) {
         renames_seen = p.renames;
-        if (lp::valid_key(p.renamed_from) && lp::valid_key(p.key)) {
-            lp::copy(copy_from, lp::valid_key(gui_held_key) ? gui_held_key : p.renamed_from, sizeof copy_from);
+        if (p.renaming && lp::valid_key(p.key)) {
+            lp::copy(copy_from, p.renamed_from[0] && lp::valid_key(gui_held_key) ? gui_held_key : p.renamed_from, sizeof copy_from);
             lp::copy(copy_to, p.key, sizeof copy_to);
             copy_allow_empty = no_manifest && lp::same(copy_from, gui_held_key);
             if (lp::same(copy_from, copy_to)) {
                 copy_failed = false;
                 lp::copy(gui_held_key, copy_to, sizeof gui_held_key);
                 p.renamed_from[0] = 0;
+                p.renaming = false;
                 return;
             }
             move_unnamed = p.move_on_rename && lp::same(copy_from, p.renamed_from);
