@@ -1,21 +1,6 @@
-// Kit 021 host checks for Vocal Tune freeze: the settings encoding with
-// freeze on and off, the prepare-time render, frozen playback matching live
-// playback, and a re-freeze after a settings change. Kit 025: a plain K4
-// press toggles freeze, each key (sample) freezes with its own pad, any
-// start trim and the live formant re-freeze, a transpose plays live, the
-// budget keeps pitch words, and the Shift caption shows the state.
-// Kit 025b: freeze is off by default. Kit 025d: a plain K2 press toggles
-// freeze; audio never renders it. The file worker renders it in prepare,
-// and the SDK's GUI frame hook (sdk_sample_analysis_gui) renders it in small
-// steps whenever the pad's settings or live formant and tune mix change.
-// The state shows in the middle of the no-Shift page (DrumPanel::main).
+// SDK 2 freeze regression tests. Simulate one file-worker step per paint.
 #include "../sample.cpp"
 #include <cstring>
-// The SDK sets this before analysis_words (sample_cache.cpp); the host test
-// owns it here.
-extern "C" opxy::u32 sdk_sample_analysis_room_bytes = 0xffffffffu;
-// The SDK sets these on the GUI role (sample_callbacks.cpp.in, sample_cache.cpp).
-extern "C" opxy::u32 sdk_sample_gui_frames = 0;
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -54,11 +39,11 @@ bool analyze(const opxy::SampleView& view, std::vector<opxy::u32>& storage, opxy
     vocaltune::Preparation job;
     if (!vocaltune::prepare_begin(job, view, storage.data(), words)) return false;
     opxy::u32 cursor = 0;
-    opxy::PrepareStatus status = opxy::prepare_running;
-    for (int guard = 0; guard < 1000000 && status == opxy::prepare_running; ++guard)
+    opxy::PrepareStatus status = opxy::PrepareStatus::prepare_running;
+    for (int guard = 0; guard < 1000000 && status == opxy::PrepareStatus::prepare_running; ++guard)
         status = vocaltune::prepare_step(job, 4096, cursor);
     out.sample = view;
-    return status == opxy::prepare_done && vocaltune::prepared(job, out) && out.word_count <= words;
+    return status == opxy::PrepareStatus::prepare_done && vocaltune::prepared(job, out) && out.word_count <= words;
 }
 
 // Plays the pad once from the start; returns the output and whether the
@@ -108,27 +93,27 @@ std::string state_of(const opxy::DrumPanel& panel) {
     return r;
 }
 
-// GUI frames as the SDK runs them: paint the drum page (which posts the
-// pad's settings), then the frame hook for the analysis. Stops when the
-// main caption reads Frozen; returns the frames used (limit when never).
+opxy::DrumPanel status{};
+unsigned updates;
+
 unsigned gui_frames_until_frozen(opxy::PadSettings value, const opxy::SampleRegion& reg, const opxy::i32* live,
                                  const opxy::SampleAnalysis& a, std::vector<opxy::u32>& storage,
                                  unsigned limit = 100000) {
-    opxy::DrumPanel panel;
     for (unsigned n = 1; n <= limit; ++n) {
-        std::memset(&panel, 0, sizeof panel);
-        vocaltune::drum_panel(value, reg, live, panel);
-        sdk_sample_analysis_gui(0, &a.sample, storage.data(), a.word_count);
-        std::memset(&panel, 0, sizeof panel);
+        opxy::DrumPanel panel = status;
         vocaltune::drum_panel(value, reg, live, panel);
         if (state_of(panel) == "Frozen") return n;
+        const bool restart = std::memcmp(&panel.request, &panel.previous, sizeof panel.request) != 0;
+        status.previous = panel.request;
+        status.progress = vocaltune::refresh(a, storage.data() + vocaltune::stable_words(a), panel.request, restart);
+        ++updates;
     }
     return limit;
 }
 
 std::string caption(opxy::PadSettings value, const opxy::SampleRegion& reg, const opxy::i32* live) {
     opxy::DrumPanel panel;
-    std::memset(&panel, 0, sizeof panel);
+    panel = status;
     vocaltune::drum_panel(value, reg, live, panel);
     return state_of(panel);
 }
@@ -198,15 +183,18 @@ int main() {
     // drum page posts it on paint.
     vocaltune::Tune pad = {10, 0, 2, 2, vocaltune::kModeOneshot, 4, 1};
     value = vocaltune::pack_tune(pad);
-    sdk_sample_gui_frames = view.frames;
-    caption(value, whole, lv0);
-    check("paint posts the pad key", vocaltune::g_freeze_request.valid && vocaltune::g_freeze_request.key == vocaltune::freeze_key(pad));
+    status = {};
+    opxy::DrumPanel first{};
+    vocaltune::drum_panel(value, whole, lv0, first);
+    check("paint posts the pad key", first.request.values[0] == vocaltune::freeze_key(pad));
 
     std::vector<opxy::u32> storage;
     opxy::SampleAnalysis analysis;
     check("analysis with freeze", analyze(view, storage, analysis));
+    check("pitch ready before first freeze", vocaltune::stable_words(analysis) < analysis.word_count);
+    check("initial freeze completes", gui_frames_until_frozen(value, whole, lv0, analysis, storage) < 100000);
     const opxy::u32 at = vocaltune::kHeader + storage[5];
-    check("freeze area valid after prepare", storage[at] == vocaltune::kFreezeMagic && storage[at + 2] == vocaltune::kFreezeValid &&
+    check("freeze area valid after initial render", storage[at] == vocaltune::kFreezeMagic && storage[at + 2] == vocaltune::kFreezeValid &&
           storage[at + 1] == vocaltune::freeze_key(pad));
     check("analysis fits 2 MiB", vocaltune::analysis_words(view) * 4u <= 2097152u);
 
@@ -220,7 +208,7 @@ int main() {
     check("live pad never plays frozen", nl == 0);
     check("frozen pad plays frozen", nf > frozen.size() / 64 / 2);
     check("frozen matches live", d < -60.0);
-    check("caption Frozen after prepare", caption(value, whole, lv0) == "Frozen");
+    check("caption Frozen after initial render", caption(value, whole, lv0) == "Frozen");
 
     // Re-freeze (kit 025d): change the formant. The caption shows Frz, audio
     // plays live until the GUI frames finish the new render, then Frozen.
@@ -248,17 +236,17 @@ int main() {
     std::printf("re-freeze: before render frozen %u, after %u, vs live %.1f dB\n", n1, n2, d2);
     check("re-freeze plays frozen", n2 > b.size() / 64 / 2);
     check("re-frozen matches live", d2 < -60.0);
-    const unsigned blocks0 = vocaltune::g_gui_blocks;
+    const unsigned blocks0 = updates;
     gui_frames_until_frozen(v2, whole, lv0, analysis, storage, 10);
-    check("an unchanged pad renders nothing", vocaltune::g_gui_blocks == blocks0);
-    sdk_sample_gui_frames = 0;
+    check("an unchanged pad renders nothing", updates == blocks0);
+    status = {};
 
     // Kit 025 per key: two samples assigned to pads with different settings
     // each prepare with their own pad, not the last one touched.
     {
-        static opxy::i16 pcm_b[kFrames - 4410];
-        sung(pcm_b, kFrames - 4410);
-        opxy::SampleView vb = {pcm_b, kFrames - 4410, kRate, 1};
+        static opxy::i16 pcm_b[kFrames];
+        sung(pcm_b, kFrames);
+        opxy::SampleView vb = {pcm_b, kFrames, kRate, 1};
         vocaltune::Tune pa = {2, 1, 2, 1, vocaltune::kModeOneshot, 1, 1};
         vocaltune::Tune pb = {7, 0, 3, 2, vocaltune::kModeOneshot, 4, 1};
         opxy::SampleAssignment as = {};
@@ -270,6 +258,10 @@ int main() {
         opxy::SampleAnalysis aa, ab;
         check("key A prepares", analyze(view, sa, aa));
         check("key B prepares", analyze(vb, sb, ab));
+        status = {};
+        check("first key renders", gui_frames_until_frozen(vocaltune::pack_tune(pa), whole, lv0, aa, sa) < 100000);
+        status = {};
+        check("equal length second key renders", gui_frames_until_frozen(vocaltune::pack_tune(pb), whole, lv0, ab, sb) < 100000);
         const opxy::u32 ha = vocaltune::kHeader + sa[5], hb = vocaltune::kHeader + sb[5];
         check("key A frozen with pad A", sa[ha + 1] == vocaltune::freeze_key(pa) && sa[ha + 2] == vocaltune::kFreezeValid);
         check("key B frozen with pad B", sb[hb + 1] == vocaltune::freeze_key(pb) && sb[hb + 2] == vocaltune::kFreezeValid);
@@ -304,7 +296,7 @@ int main() {
         opxy::i32 lv[8] = {0x40000000, 0x40000000, 0x40000000, 0x40000000, 0x40000000, knob, 0x7fffffff, 0x7fffffff};
         const unsigned k2 = play(view, aa, vocaltune::pack_tune(pc), l2b, 0, 0, knob);
         check("a moved formant knob plays live before the render", k2 == 0);
-        sdk_sample_gui_frames = view.frames;
+        status = {};
         check("caption Frz for a moved knob", caption(vocaltune::pack_tune(pc), reg, lv).compare(0, 4, "Frz ") == 0);
         const unsigned kf = gui_frames_until_frozen(vocaltune::pack_tune(pc), reg, lv, aa, sa);
         std::vector<double> kz, kl;
@@ -322,28 +314,28 @@ int main() {
 
         // Captions: the main (no Shift) state and the Shift rows.
         opxy::DrumPanel panel;
-        std::memset(&panel, 0, sizeof panel);
+        panel = status;
         vocaltune::drum_panel(vocaltune::pack_tune(pc), reg, lv, panel);
         std::printf("caption: main [%s] shift [%s] [%s]\n", panel.main, panel.shifted[0], panel.shifted[1]);
         check("caption Frozen when frozen", std::strcmp(panel.main, "Frozen") == 0 &&
               std::strncmp(panel.shifted[0], "Frozen ", 7) == 0);
         check("caption Live when off", caption(vocaltune::pack_tune(pcl), reg, lv) == "Live");
-        sdk_sample_gui_frames = 12345;
+        const auto completed = status; status = {};
         check("caption Frz 0% for an unprepared sample", caption(vocaltune::pack_tune(pc), reg, lv) == "Frz 0%");
         for (int i = 0; i < 700; ++i) caption(vocaltune::pack_tune(pc), reg, lv);
         check("caption Error when nothing moves", caption(vocaltune::pack_tune(pc), reg, lv) == "Error");
-        sdk_sample_gui_frames = view.frames;
+        status = completed;
         check("Error clears", caption(vocaltune::pack_tune(pc), reg, lv) == "Frozen");
         bool short_caps = std::strlen(panel.main) <= 8;
         for (unsigned r = 0; r < 2; ++r) if (std::strlen(panel.shifted[r]) > 15) short_caps = false;
         vocaltune::Tune wide = {1, 2, 2, 2, vocaltune::kModeOneshot, 1, 1};
-        std::memset(&panel, 0, sizeof panel);
+        panel = status;
         vocaltune::drum_panel(vocaltune::pack_tune(wide), reg, lv, panel);
         if (std::strlen(panel.main) > 8) short_caps = false;
         for (unsigned r = 0; r < 2; ++r) if (std::strlen(panel.shifted[r]) > 15) short_caps = false;
         std::printf("widest caption: main [%s] shift [%s] [%s]\n", panel.main, panel.shifted[0], panel.shifted[1]);
         check("main caption at most 8 and Shift rows at most 15 characters", short_caps);
-        sdk_sample_gui_frames = 0;
+        status = {};
     }
 
     // Kit 025d device pattern: a 3 s sample prepared at the defaults (freeze
@@ -359,7 +351,7 @@ int main() {
         std::vector<opxy::u32> s3;
         opxy::SampleAnalysis a3;
         check("short sample prepares", analyze(v3, s3, a3));
-        sdk_sample_gui_frames = v3.frames;
+        status = {};
         const opxy::u32 tb = 22050, te = v3.frames - 22050;
         opxy::SampleRegion reg = {tb, te, 1u << 27, false, 0};
         opxy::i32 lv[8] = {0x40000000, 0x40000000, 0x40000000, 0x40000000, 0x40000000, 0x40000000, 0x7fffffff, 0x7fffffff};
@@ -384,24 +376,21 @@ int main() {
         check("short: render matches live", diff_db(lz, fz) < -60.0);
         vocaltune::drum_control(pv, k2);
         check("short: K4 again goes Live", caption(pv, reg, lv) == "Live" && play(v3, a3, pv, fz, tb) == 0);
-        sdk_sample_gui_frames = 0;
+        status = {};
     }
 
     // Budget: with little room left the freeze is dropped but the pitch
     // words (tuning) are still asked for.
     {
-        sdk_sample_analysis_room_bytes = 200000u;
-        const opxy::u32 w = vocaltune::analysis_words(view);
+        const opxy::u32 w = vocaltune::analysis_words(view, 200000u / 4u);
         check("no room: pitch words only", w == vocaltune::pitch_words(view));
-        sdk_sample_analysis_room_bytes = 2097152u;
         check("room: freeze asked", vocaltune::analysis_words(view) > vocaltune::pitch_words(view));
         // Recorded-vocal scale: 5 s samples, 2 MiB shared. Count how many freeze.
         static opxy::i16 five[5 * 44100];
         opxy::SampleView v5 = {five, 5 * 44100, kRate, 1};
         opxy::u32 room = 2097152u, frozen_keys = 0, keys = 0;
         for (; keys < 8; ++keys) {
-            sdk_sample_analysis_room_bytes = room;
-            const opxy::u32 w5 = vocaltune::analysis_words(v5);
+            const opxy::u32 w5 = vocaltune::analysis_words(v5, room / 4u);
             if (w5 * 4u > room) break;
             if (w5 > vocaltune::pitch_words(v5)) ++frozen_keys;
             room -= w5 * 4u;
@@ -410,7 +399,6 @@ int main() {
                     frozen_keys, keys, vocaltune::pitch_words(v5) * 4u);
         check("every 5 s key keeps tuning", keys == 8);
         check("several 5 s keys freeze", frozen_keys >= 4);
-        sdk_sample_analysis_room_bytes = 0xffffffffu;
     }
 
     if (failures) { std::printf("%d freeze checks failed\n", failures); return 1; }

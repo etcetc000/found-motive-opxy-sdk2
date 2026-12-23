@@ -56,11 +56,11 @@ bool analyze(const opxy::SampleView& view, std::vector<opxy::u32>& storage) {
     vocaltune::Preparation job;
     if (!vocaltune::prepare_begin(job, view, storage.data(), words)) return false;
     opxy::u32 cursor = 0;
-    opxy::PrepareStatus status = opxy::prepare_running;
-    for (int guard = 0; guard < 1000000 && status == opxy::prepare_running; ++guard)
+    opxy::PrepareStatus status = opxy::PrepareStatus::prepare_running;
+    for (int guard = 0; guard < 1000000 && status == opxy::PrepareStatus::prepare_running; ++guard)
         status = vocaltune::prepare_step(job, 1000, cursor);
     opxy::SampleAnalysis out;
-    return status == opxy::prepare_done && vocaltune::prepared(job, out);
+    return status == opxy::PrepareStatus::prepare_done && vocaltune::prepared(job, out);
 }
 
 void render(const opxy::SampleView& view, std::vector<opxy::u32>& storage, unsigned feel, unsigned formant,

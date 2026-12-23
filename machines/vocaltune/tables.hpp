@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 // Fixed-point tables for Vocal Tune. Generated constants, original to this machine.
 namespace vocaltune {
 // log2(1 + i/1024) in Q16, i = 0..1023. The integer part of log2 is supplied by the caller.
