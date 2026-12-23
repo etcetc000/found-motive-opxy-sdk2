@@ -78,15 +78,40 @@ including hidden files, and the project files together.
 
 ## Use an old project safely
 
-Keep the original firmware, projects, presets, samples and recordings together.
-Check the old and new build layouts before opening a project copy. SDK 2 can
-assign different engine, page and effect numbers. Matching names alone do not
-establish compatibility. If an assignment changed, create a new project and
-restore the sounds and settings manually. Keep the original ID with exported
-presets until you know the destination. In particular, FM Choir and FM Conductor
-use fmchoir and fmconductor to avoid unrelated catalog entries. Do not change
-their IDs in a binary save. Compare the sequence, recorded material and sound
-on the copy before saving. Host checks do not verify old project loading.
+Keep Kit 056 available. Use it to record a reference mix and note the instrument,
+effect and player on each track. The SDK 2 drafts still need device tests.
+
+1. Back up the entire projects folder, both firmware layouts, presets, samples
+   and recordings. Keep each `song.xy` with `song.oxy` and `song@players.oxy`
+   if present. For Looper, also keep `workspace.fml` and the entire
+   `samples/user/looper` folder. Preserve relative paths. Renaming a project
+   can change which loop set it opens.
+2. Run `python sdk.py project check "path/to/song.xy"` from Open-XY on a
+   backup copy. The command checks companion data against the project bytes.
+   A machine listed there was available in the saving firmware. The list
+   does not tell you which tracks use it.
+3. Compare the original layout with the destination layout. If a companion
+   is missing or stale, the original numbers can select different sounds.
+   Do not write a companion from the destination layout. If an assignment
+   changed or you cannot verify it, rebuild the affected tracks in a new
+   project. Never edit IDs in a binary save.
+4. Check these cases before saving a copy.
+
+   - **Choir and Conductor** use `fmchoir` and `fmconductor` in SDK 2.
+     The old IDs can select unrelated machines. If the old Choir ID is
+     missing, even a valid companion can map that instrument to Prism.
+     Use the ported presets or recreate the controls by hand.
+   - **Tape effects** can change send numbers. Verify both sends and levels.
+   - **Scale Chord** now uses a continuous Scale control. The seven scales
+     repeat three times. Check the scale and replay the chord shapes.
+     Per-degree overrides clear on reload.
+   - **Looper** needs the matching Looper Screen. Verify audio in all
+     recorded slots. Use a new, unused project name for Save As. If the
+     workspace binding fails, keep the WAVs and reopen the original named
+     project from the backup.
+
+5. Compare sequence timing, automation, samples and sound with the reference.
+   Keep the original backup after you save the copy.
 
 ## Reproduce the original Kit 056 build
 
