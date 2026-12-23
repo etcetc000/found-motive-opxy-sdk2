@@ -140,7 +140,7 @@
   ],
   "presets": {},
   "resources": {
-    "voiceCapacity": 256,
+    "voiceCapacity": 27,
     "stereoOutput": 1,
     "chokeSameKey": 1,
     "padSettings": 1,
