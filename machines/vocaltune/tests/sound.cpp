@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 static const unsigned kRate = 44100;
 static const unsigned kFrames = 44100;
@@ -399,8 +400,24 @@ static double machine_ns(vocaltune::Voice& voice, const opxy::SampleView& view, 
     return best / 400.0;
 }
 
+// Cover every possible grain weight, the PCM limits and both sides of a tie.
+static bool check_grain_rounding() {
+    for (int w = 1; w <= 2800; ++w) {
+        for (int sample : {-32768, -32767, -1, 0, 1, 32766, 32767}) {
+            for (int offset : {0, w / 2 - 1, w / 2, w / 2 + 1, w - 1}) {
+                const int sum = sample * w + offset;
+                if (sum < -32768 * w || sum > 32767 * w) continue;
+                const int expected = sum < 0 ? -((-sum + w / 2) / w) : (sum + w / 2) / w;
+                if (vocaltune::normalize_grains(sum, opxy::u32(w)) != expected) return false;
+            }
+        }
+    }
+    return true;
+}
+
 int main() {
-    bool ok = true;
+    bool ok = check_grain_rounding();
+    if (!ok) std::printf("FAIL grain rounding\n");
     int transition_delta = 0;
     int splice_delta = 0;
     double reverse_corr_report = 0;
