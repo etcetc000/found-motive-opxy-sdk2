@@ -8,12 +8,7 @@ namespace lp = opxy::looper_project;
 using hard::Gui;
 namespace keys = opxy::extensions::keys;
 // The hooks' file calls, as stock's own project code makes them (not the audio block).
-struct Files {
-    static worker::File* open(const char* path, const char* mode) { return worker::fileOpen(path, mode); }
-    static u32 read(void* to, u32 bytes, worker::File* f) { return worker::fileRead(to, 1, bytes, f); }
-    static u32 write(const void* from, u32 bytes, worker::File* f) { return worker::fileWrite(from, 1, bytes, f); }
-    static void close(worker::File* f) { worker::fileClose(f); }
-    static void remove(const char* path) { worker::removeFile(path); }
+struct Files : X::looper::Pool {
     static bool measure(const char* path, u32& bytes, u32& crc) {
         if (!fake::files.count(path)) return false;
         const auto& d = fake::files[path];
@@ -60,7 +55,7 @@ void power_cycle() {
     X::looper::gui_load = X::looper::kLoadIdle;
     X::looper::load_prepared = X::looper::load_polled = X::looper::load_polling = false;
     X::looper::project_started = X::looper::expect_swap = X::looper::want_load = false;
-    X::looper::copy_pending = false;
+    X::looper::copy_pending = X::looper::copy_failed = X::looper::copy_done = false;
     X::looper::gui_seq = 0;
     X::looper::gui_held_key[0] = 0;
     X::looper::later_text[0] = 0;
@@ -246,8 +241,32 @@ void new_project_and_rename() {
     open_project(g, "/projects/song.xy");
     load_answer(g);
     settle(g);
+    const std::string source = lp::shared().key;
+    const std::string index = ::looper::keep_file;
+    auto& names = fake::files[index];
+    names.assign(::looper::name_bytes, 0);
+    names[0] = 'a';
+    const auto original_names = names;
+    fake::fail_read_open = index;
     hook_save("/projects/song2.xy");
     g.blocks(300);
+    fake::fail_read_open.clear();
+    EXPECT(X::looper::copy_failed && names == original_names, "an unreadable protection index blocks Save As");
+    names.pop_back();
+    hook_save("/projects/song2.xy");
+    g.blocks(300);
+    EXPECT(X::looper::copy_failed && names.size() == ::looper::name_bytes - 1, "a truncated name blocks Save As");
+    names = original_names;
+    fake::fail_rename = X::looper::kCopyTemporary;
+    hook_save("/projects/song2.xy");
+    g.blocks(300);
+    fake::fail_rename.clear();
+    EXPECT(saw("loops: Save As failed, retry") && X::looper::copy_failed && source == lp::shared().key &&
+           source == X::looper::gui_held_key, "a failed copy keeps its original binding");
+    hook_save("/projects/song2.xy");
+    g.blocks(300);
+    EXPECT(!X::looper::copy_failed && source != lp::shared().key &&
+           std::string(lp::shared().key) == X::looper::gui_held_key, "retry Save As before reopening the copied set");
     open_project(g, "/projects/fresh.xy");
     load_answer(g);
     settle(g);
@@ -459,6 +478,23 @@ void stale_requests_and_boot() {
     const auto original = fake::files.at(original_path);
     const auto workspace = fake::files.at(kWorkspace);
     const auto sidecar = fake::files.at("/projects/workspace.fml");
+    const std::string side = "/projects/workspace.fml";
+    fake::in_job = true;
+    fake::fail_close = side + ".tmp";
+    lp::saved<Files>(lp::shared(), kWorkspace.c_str(), true, 1, 2);
+    fake::fail_close.clear();
+    EXPECT(lp::shared().binding_failed && fake::files.at(side) == sidecar, "failed close preserves the old binding");
+    lp::shared().binding_failed = false;
+    auto space = fake::card_bytes;
+    fake::card_bytes = fake::used() + 1;
+    lp::saved<Files>(lp::shared(), kWorkspace.c_str(), true, 1, 2);
+    fake::card_bytes = space;
+    EXPECT(lp::shared().binding_failed && fake::files.at(side) == sidecar, "short write preserves the old binding");
+    fake::in_job = false;
+    fake::files[side + ".bak"] = sidecar;
+    fake::files.erase(side);
+    hook_load(kWorkspace);
+    EXPECT(lp::shared().verified && fake::files.at(side) == sidecar, "recover workspace binding after interrupted replacement");
     fake::files[kWorkspace][0] ^= 1; // Equal length, different checksum.
     power_cycle();
     Gui m;

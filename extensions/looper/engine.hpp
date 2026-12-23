@@ -236,14 +236,14 @@ inline void set_path(char* out, u32 size, const char* key) {
 // Card rename refuses an existing destination. Keep the old metadata until
 // the new file is closed and installed. Retry an interrupted rollback on read.
 template<class M> bool recover_metadata(const char* path) {
-    char backup[104];
+    char backup[136];
     const u32 n = append(backup, sizeof backup, 0, path);
     if (n + 5 > sizeof backup) return false;
     append(backup, sizeof backup, n, ".bak");
     return M::file_exists(path) || !M::file_exists(backup) || M::rename_file(backup, path);
 }
 template<class M> bool replace_metadata(const char* temporary, const char* path) {
-    char backup[104];
+    char backup[136];
     const u32 n = append(backup, sizeof backup, 0, path);
     if (n + 5 > sizeof backup || !recover_metadata<M>(path)) return false;
     append(backup, sizeof backup, n, ".bak");
@@ -258,6 +258,51 @@ template<class M> bool replace_metadata(const char* temporary, const char* path)
     }
     if (prior) M::remove_file(backup);
     return true;
+}
+// An empty read can indicate a card error. Require an explicit final record
+// before deleting a WAV or publishing a shorter index. An older reader treats
+// this record as a nonmatching name. Never truncate an unverified index.
+inline constexpr char keep_end[name_bytes] = ".end";
+const u32 keep_limit = 512;
+template<class M> bool finish_keep() {
+    auto f = M::file_open(keep_file, "ab");
+    if (!f) return false;
+    const bool ok = M::file_write(keep_end, 1, name_bytes, f) == name_bytes;
+    return M::file_close(f) && ok;
+}
+template<class M, class Visitor> bool read_keep(Visitor visit) {
+    if (!recover_metadata<M>(keep_file)) return false;
+    for (u32 pass = 0; pass < 2; ++pass) {
+        auto f = M::file_open(keep_file, "rb");
+        if (!f) {
+            // Create a missing index without erasing an unreadable one.
+            auto empty = M::file_open(keep_file, "ab");
+            if (!empty || !M::file_close(empty)) return false;
+            f = M::file_open(keep_file, "rb");
+            if (!f) return false;
+        }
+        bool done = false, ok = true;
+        {
+            char record[name_bytes];
+            for (u32 i = 0; i <= keep_limit + 4; ++i) {
+                const u32 n = M::file_read(record, 1, name_bytes, f);
+                if (!n) break;
+                if (n != name_bytes) { ok = false; break; }
+                if (record[0] == '.') {
+                    done = true;
+                    for (u32 j = 0; j < name_bytes; ++j)
+                        if (record[j] != keep_end[j]) ok = false;
+                    if (i == keep_limit + 4) ok = false;
+                    continue;
+                }
+                if (done || i >= keep_limit || !name_ok(record) || !visit(record, i, pass)) { ok = false; break; }
+            }
+            if (!M::file_close(f) || !ok) return false;
+            if (done) return true;
+        }
+        if (pass || !finish_keep<M>()) return false;
+    }
+    return false;
 }
 // The project's name from its key ("song-1a2b3c4d" -> "song"), for the WAV names.
 inline void key_name(const char* key, char* out, u32 size) {
@@ -1970,16 +2015,11 @@ private:
             if (replaced && !named) gone[count++] = e.name;
         }
         if (!count) return;
-        if (!recover_metadata<M>(keep_file)) return;
-        if (typename M::File* f = M::file_open(keep_file, "rb")) {
-            char record[name_bytes];
-            while (count && M::file_read(record, 1, name_bytes, f) == name_bytes) {
-                record[name_bytes - 1] = 0;
-                for (u32 k = 0; k < count; ++k)
-                    if (same_name(record, gone[k])) { gone[k] = gone[--count]; break; }
-            }
-            M::file_close(f);
-        }
+        if (!read_keep<M>([&](const char* record, u32, u32) {
+            for (u32 k = 0; k < count; ++k)
+                if (same_name(record, gone[k])) { gone[k] = gone[--count]; break; }
+            return true;
+        })) return;
         for (u32 k = 0; k < count; ++k) {
             char path[96];
             append(path, sizeof path, append(path, sizeof path, 0, save_folder), gone[k]);

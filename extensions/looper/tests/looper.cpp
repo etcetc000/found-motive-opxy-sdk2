@@ -37,7 +37,7 @@ std::map<std::string, std::vector<unsigned char>> files;
 std::map<std::string, bool> folders = {{"/fat32", true}, {"/fat32/samples", true}};
 size_t card_bytes = 1u << 30;   // free space on the card
 bool in_job = false;
-std::string fail_close, fail_rename;
+std::string fail_close, fail_rename, fail_read_open;
 opxy::u32 outside_calls = 0, pool_outside = 0, file_calls = 0;
 opxy::u32 ms = 0;
 opxy::u32 published = 0, gui_bpm = 1200;
@@ -136,10 +136,11 @@ File* fileOpen(const char* path, const char* mode) {
     card_call();
     const std::string p = path;
     if (mode[0] == 'r') {
-        if (!fake::files.count(p)) return nullptr;
+        if (p == fake::fail_read_open || !fake::files.count(p)) return nullptr;
         return new fake::File{p, 0, mode[1] == '+' || (mode[1] && mode[2] == '+')};
     }
     if (!fake::folders.count(fake::parent(p))) return nullptr;
+    if (mode[0] == 'a') return new fake::File{p, fake::files[p].size(), true};
     fake::files[p].clear();
     return new fake::File{p, 0, true};
 }

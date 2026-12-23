@@ -164,7 +164,7 @@ void save_as_then_switch() {
     g.blocks(300);
     const std::string song2 = key_now();
     EXPECT(song2 != song && fake::files.count(set_of(song2)) && fake::files.count(kFolder + "sets/.keep") &&
-           fake::files[kFolder + "sets/.keep"].size() == 2 * ::looper::name_bytes, "004f: Save As copies the set and keeps both WAV names");
+           fake::files[kFolder + "sets/.keep"].size() == 3 * ::looper::name_bytes, "004f: Save As copies the set and keeps both WAV names");
     // Changed in song2, then other: saved to song2, song untouched.
     EXPECT(overdub(g, 0), "004f: loop 1 changed in song2");
     open_project(g, "/projects/other.xy");
@@ -178,7 +178,7 @@ void save_as_then_switch() {
     // A second Save As of the same set adds no duplicate names.
     hook_save("/projects/song3.xy");
     g.blocks(300);
-    EXPECT(fake::files[kFolder + "sets/.keep"].size() == 2 * ::looper::name_bytes, "004f: .keep holds each name once");
+    EXPECT(fake::files[kFolder + "sets/.keep"].size() == 3 * ::looper::name_bytes, "004f: .keep holds each name once");
 }
 
 void autosave_fails() {

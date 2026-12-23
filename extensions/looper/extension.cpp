@@ -43,8 +43,8 @@
 #include <opxy/extension/Extension.hpp>
 #include <opxy/extension/LiveInput.hpp>
 #include "mirror.hpp"
-#include "project.hpp"
 #include "engine.hpp"
+#include "project.hpp"
 #include "services.hpp"
 #include "messages.hpp"
 
@@ -254,34 +254,29 @@ void load_poll_job(u32) {
 }
 // 004f: adds a set's WAV names to sets/.keep (rewritten through a temporary file).
 const char kKeepTemporary[] = "/fat32/samples/user/looper/sets/.keep.tmp";
-const u32 kKeepRecords = 512;   // 24 KB at most; the oldest names stay first
 bool keep_names(const ::looper::SetFile& set) {
-    if (!::looper::recover_metadata<Pool>(::looper::keep_file)) return false;
     bool have[::looper::slots] = {};
+    // First upgrade any legacy index without copying partial reads to the new file.
+    if (!::looper::read_keep<Pool>([](const char*, u32, u32) { return true; })) return false;
     worker::File* out = worker::fileOpen(kKeepTemporary, "wb");
     if (!out) return false;
-    bool ok = true;
     u32 records = 0;
     char record[::looper::name_bytes];
-    if (worker::File* in = worker::fileOpen(::looper::keep_file, "rb")) {
-        while (ok) {
-            const u32 bytes = worker::fileRead(record, 1, sizeof record, in);
-            if (!bytes) break;
-            if (bytes != sizeof record || records >= kKeepRecords) { ok = false; break; }
-            record[sizeof record - 1] = 0;
-            for (u32 i = 0; i < set.count && i < ::looper::slots; ++i) if (lp::same(record, set.e[i].name)) have[i] = true;
-            ok = worker::fileWrite(record, 1, sizeof record, out) == sizeof record;
-            ++records;
-        }
-        if (!worker::fileClose(in)) ok = false;
-    }
+    bool ok = ::looper::read_keep<Pool>([&](const char* name, u32, u32 pass) {
+        if (pass) return false;
+        for (u32 i = 0; i < set.count && i < ::looper::slots; ++i)
+            if (lp::same(name, set.e[i].name)) have[i] = true;
+        ++records;
+        return worker::fileWrite(name, 1, sizeof record, out) == sizeof record;
+    });
     for (u32 i = 0; ok && i < set.count && i < ::looper::slots; ++i) {
         if (have[i]) continue;
-        if (records++ >= kKeepRecords) { ok = false; break; }
+        if (records++ >= ::looper::keep_limit) { ok = false; break; }
         for (u32 k = 0; k < sizeof record; ++k) record[k] = 0;
         ::looper::append(record, sizeof record, 0, set.e[i].name);
         ok = worker::fileWrite(record, 1, sizeof record, out) == sizeof record;
     }
+    if (ok) ok = worker::fileWrite(::looper::keep_end, 1, sizeof record, out) == sizeof record;
     if (!worker::fileClose(out)) ok = false;
     if (ok) ok = ::looper::replace_metadata<Pool>(kKeepTemporary, ::looper::keep_file);
     if (!ok) worker::removeFile(kKeepTemporary);
@@ -289,16 +284,26 @@ bool keep_names(const ::looper::SetFile& set) {
 }
 // A project saved under a new name (Save As, or the first name): its set comes along.
 char copy_from[::looper::key_bytes], copy_to[::looper::key_bytes];
-volatile bool copy_pending;
+bool copy_pending, copy_failed;
+volatile bool copy_done;
+bool copy_ok;
+u32 copy_posted, copy_ticket;
 bool move_unnamed;
-void copy_set_job(u32) {
+void copy_set_job(u32 ticket) {
+    if (ticket != copy_ticket || copy_done) return;
+    copy_ok = false;
     make_folders();
     char from[96], to[96];
     ::looper::set_path(from, sizeof from, copy_from);
     ::looper::set_path(to, sizeof to, copy_to);
     ::looper::SetFile set;
     u32 n = 0;
-    if (::looper::recover_metadata<Pool>(from)) if (worker::File* f = worker::fileOpen(from, "rb")) { n = worker::fileRead(&set, 1, sizeof set, f); worker::fileClose(f); }
+    if (::looper::recover_metadata<Pool>(from)) {
+        if (worker::File* f = worker::fileOpen(from, "rb")) {
+            n = worker::fileRead(&set, 1, sizeof set, f);
+            if (!worker::fileClose(f)) n = 0;
+        }
+    }
     if (n == sizeof set && set.magic == ::looper::set_magic && set.count <= ::looper::slots && ::looper::sealed(set)) {
         worker::File* f = worker::fileOpen(kCopyTemporary, "wb");
         bool ok = f && worker::fileWrite(&set, 1, sizeof set, f) == sizeof set;
@@ -307,10 +312,13 @@ void copy_set_job(u32) {
         if (ok && !move_unnamed) ok = keep_names(set);
         if (ok) ok = ::looper::replace_metadata<Pool>(kCopyTemporary, to);
         if (!ok) worker::removeFile(kCopyTemporary);
-        else if (move_unnamed) worker::removeFile(from);
+        else {
+            copy_ok = true;
+            if (move_unnamed) worker::removeFile(from);
+        }
     }
     worker::barrier();
-    copy_pending = false;
+    copy_done = true;
 }
 // After a set saved: the workspace's sidecar names it at once, so a power cut before
 // stock's next workspace save still finds it (that save rewrites it, bound to the file).
@@ -326,10 +334,7 @@ void sidecar_job(u32) {
     lp::copy(r.key, sidecar_key, lp::key_bytes);
     char path[lp::path_bytes];
     if (!lp::sidecar_path(lp::shared().workspace_path, path, sizeof path)) return;   // no workspace seen yet
-    if (worker::File* f = worker::fileOpen(path, "wb")) {
-        worker::fileWrite(&r, 1, sizeof r, f);
-        worker::fileClose(f);
-    }
+    if (!lp::bind<Pool>(path, r)) lp::shared().binding_failed = true;
 }
 // Which project is open (the companion hooks keep lp::shared()); a new project shows
 // only as stock's generation word moving with no load just before it.
@@ -339,6 +344,10 @@ const u32 kSwapMs = 10000;
 void project_tick(u32 now) {
     lp::Shared& p = lp::shared();
     const u32 generation = looper_io::project_generation();
+    if (p.binding_failed) {
+        p.binding_failed = false;
+        looper_io::popup("loops: workspace write failed");
+    }
     if (!project_started) {
         project_started = true;
         generation_seen = generation;
@@ -364,15 +373,40 @@ void project_tick(u32 now) {
         }
     }
     if (expect_swap && now - last_load_ms >= kSwapMs) expect_swap = false;
-    if (p.renames != renames_seen && !copy_pending) {
+    if (copy_pending && copy_done) {
+        worker::barrier();
+        copy_pending = false;
+        if (copy_ok) {
+            lp::copy(gui_held_key, copy_to, sizeof gui_held_key);
+            copy_failed = false;
+        } else {
+            looper_io::popup("loops: Save As failed, retry");
+            copy_failed = true;
+            // Keep the source available for another named save. Do not rebind
+            // a new project that opened while the worker was copying.
+            if (!want_load && lp::same(p.key, copy_to)) {
+                lp::copy(p.key, copy_from, sizeof p.key);
+                p.temporary = move_unnamed;
+            }
+        }
+    }
+    if (copy_pending && now - copy_posted >= kRepostMs) {
+        copy_posted = now;
+        looper_io::post(copy_set_job, copy_ticket);
+    }
+    if (p.renames != renames_seen && !copy_pending && gui_save == kIdle) {
         renames_seen = p.renames;
         if (lp::valid_key(p.renamed_from) && lp::valid_key(p.key)) {
-            lp::copy(copy_from, p.renamed_from, sizeof copy_from);
+            lp::copy(copy_from, lp::valid_key(gui_held_key) ? gui_held_key : p.renamed_from, sizeof copy_from);
             lp::copy(copy_to, p.key, sizeof copy_to);
-            lp::copy(gui_held_key, p.key, sizeof gui_held_key);   // 004f: the loops now belong to the new name
-            move_unnamed = p.move_on_rename;
+            if (lp::same(copy_from, copy_to)) { copy_failed = false; return; }
+            move_unnamed = p.move_on_rename && lp::same(copy_from, p.renamed_from);
             copy_pending = true;
-            looper_io::post(copy_set_job, 0);
+            copy_done = false;
+            copy_posted = now;
+            ++copy_ticket;
+            worker::barrier();
+            looper_io::post(copy_set_job, copy_ticket);
         }
     }
 }
@@ -403,14 +437,15 @@ void load_tick(u32 now) {
         looper_io::popup(later_text);
         later_text[0] = 0;
     }
-    if (want_load && gui_save == kIdle && gui_load != kLoadPreparing) {
+    if (want_load && !copy_pending && gui_save == kIdle && gui_load != kLoadPreparing) {
         want_load = false;
         lp::copy(load_key, lp::valid_key(lp::shared().key) ? lp::shared().key : "", sizeof load_key);
         // 004f: the project being left is the one whose set the looper last loaded or
         // saved (it follows a Save As); a project never saved gets a fresh "new-" key,
         // so an autosave of its loops still lands on the card.
-        if (lp::valid_key(gui_held_key)) lp::copy(away_key, gui_held_key, sizeof away_key);
+        if (!copy_failed && lp::valid_key(gui_held_key)) lp::copy(away_key, gui_held_key, sizeof away_key);
         else mint_key(away_key);
+        copy_failed = false;
         progress_shown = false;
         gui_load = kLoadPreparing;
         load_prepared = load_polled = load_polling = false;
@@ -1108,6 +1143,10 @@ void queued_control(const Context&, const Control& control, const Actions& actio
         return;
     }
     if (control.key != keys::minus) return;
+    if (copy_pending || copy_failed || lp::shared().renames != renames_seen) {
+        if (actions.notify) actions.notify(copy_failed ? "loops: retry Save As" : "copying loops, wait");
+        return;
+    }
     if (gui_load != kLoadIdle || want_load) {   // 004e: the project's loops come first
         const bool long_wait = gui_load == kLoadWaiting && looper_io::now_ms() - load_started >= kHintMs;
         if (actions.notify) actions.notify(long_wait ? "loading loops: is Aux 5 on?" : "loading loops, wait");

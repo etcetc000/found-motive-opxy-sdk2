@@ -14,6 +14,7 @@ struct Shared {
     volatile u32 verified;     // 1 when the last workspace load's sidecar binding matched
     u32 workspace_bytes, workspace_crc;
     bool detached;
+    volatile bool binding_failed;
     bool temporary, move_on_rename;
     char key[key_bytes];       // the open project's loop set; "" for a new, unnamed one
     char renamed_from[key_bytes];
@@ -111,6 +112,18 @@ inline bool valid_key(const char* k) {
     return n > 0 && n < key_bytes;
 }
 
+// Publish only a complete file. A failed close can signal a full card.
+template <class F> bool bind(const char* side, const Sidecar& r) {
+    char temp[path_bytes + 4];
+    ::looper::append(temp, sizeof temp, ::looper::append(temp, sizeof temp, 0, side), ".tmp");
+    auto h = F::file_open(temp, "wb");
+    if (!h) return false;
+    const bool wrote = F::file_write(&r, 1, sizeof r, h) == sizeof r;
+    if (F::file_close(h) && wrote && ::looper::replace_metadata<F>(temp, side)) return true;
+    F::remove_file(temp);
+    return false;
+}
+
 // The two hooks' work, shared by the firmware (project_companion.cpp) and the host
 // tests. F: open(path, mode) -> handle or null, read(to, bytes, h), write(from,
 // bytes, h), close(h), remove(path), measure(path, bytes&, crc&) -> bool.
@@ -124,12 +137,19 @@ template <class F> void saved(Shared& s, const char* path, bool measured, u32 by
         char side[path_bytes];
         if (!sidecar_path(path, side, sizeof side)) return;
         if (!measured || !bytes) return;
-        if (!s.key[0]) { F::remove(side); return; }
+        if (!s.key[0]) {
+            char backup[path_bytes + 4];
+            ::looper::append(backup, sizeof backup, ::looper::append(backup, sizeof backup, 0, side), ".bak");
+            F::remove_file(backup);
+            F::remove_file(side);
+            if (F::file_exists(side) || F::file_exists(backup)) s.binding_failed = true;
+            return;
+        }
         Sidecar r;
         r.magic = sidecar_magic; r.bytes = bytes; r.crc = crc;
         for (u32 i = 0; i < key_bytes; ++i) r.key[i] = 0;
         copy(r.key, s.key, key_bytes);
-        if (auto h = F::open(side, "wb")) { F::write(&r, sizeof r, h); F::close(h); }
+        if (!bind<F>(side, r)) s.binding_failed = true;
         return;
     }
     char k[key_bytes];
@@ -160,8 +180,13 @@ template <class F> void loaded(Shared& s, const char* path) {
         char side[path_bytes];
         Sidecar r;
         u32 n = 0, bytes = 0, crc = 0;
-        if (sidecar_path(path, side, sizeof side))
-            if (auto h = F::open(side, "rb")) { n = F::read(&r, sizeof r, h); F::close(h); }
+        if (sidecar_path(path, side, sizeof side)) {
+            if (!::looper::recover_metadata<F>(side)) s.detached = true;
+            else if (auto h = F::file_open(side, "rb")) {
+                n = F::file_read(&r, 1, sizeof r, h);
+                if (!F::file_close(h) || !n) { s.detached = true; n = 0; }
+            } else if (F::file_exists(side)) s.detached = true;
+        }
         if (F::measure(path, bytes, crc) && bytes) {
             s.workspace_bytes = bytes;
             s.workspace_crc = crc;

@@ -96,6 +96,10 @@ Host test: `c++ -std=c++11 -O2 -I <open-xy>/sdk/include tests/looper.cpp && ./a.
   answer carries the autosave's outcome before the load's. After a set is renamed into
   place, the WAV the old set named for a slot that now has another WAV is removed, unless
   `sets/.keep` (Save As copies) lists it. Naming an unnamed project moves its set.
+  The SDK 2 port appends an end record to legacy protection lists before cleanup.
+  It retains WAVs if the list cannot be read or validated. At 512 distinct names,
+  a copy that needs another name stops. If Save As fails, keep the original project
+  and WAVs. Check the card, then repeat Save As before switching projects.
   Engine::process and process_input are identical to 004e. tests/autosave.inc.
 - 004g (test): on the Looper screen (an instrument track's engine page), E1-E4 are
   loops 1-4's own buttons. Press En: what the Aux 5 E4 press does, aimed at loop n
