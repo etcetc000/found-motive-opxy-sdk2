@@ -12,6 +12,7 @@
 // backward and reads each grain backward. Backing voices, when the pad asks
 // for them, reuse this playhead and these marks. Each voice has its own hop
 // and grains. Count 0 leaves the lead loop alone.
+#include <opxy/math/Divide.hpp>
 #include <opxy/sampling/SampleView.hpp>
 #include <opxy/sampling/Analysis.hpp>
 #include "tables.hpp"
@@ -753,6 +754,16 @@ static void spawn_harm(Harm& h, unsigned slots, opxy::u32 src, opxy::u32 half, o
     h.hop_q8 = hop;
 }
 
+// Call only with positive weight. Four grains contribute at most 700 each.
+// The backing floor only raises the divisor, to at most 1600 / 2.
+// Interpolation stays in signed PCM16 range, so the rounded magnitude
+// is at most 32768. Both operands meet the SDK quotient16 limits.
+static inline opxy::i32 normalize_grains(opxy::i32 sum, opxy::u32 weight) {
+    const opxy::u32 magnitude = opxy::u32(sum < 0 ? -sum : sum);
+    const opxy::i32 value = opxy::i32(opxy::divide::quotient16(magnitude + (weight >> 1), weight));
+    return sum < 0 ? -value : value;
+}
+
 static opxy::i32 harm_wet(Harm& h, opxy::u32 out_q8, const opxy::SampleView& view) {
     opxy::i32 acc = 0;
     opxy::i32 wsum = 0;
@@ -778,10 +789,7 @@ static opxy::i32 harm_wet(Harm& h, opxy::u32 out_q8, const opxy::SampleView& vie
     // to a far-off grain (the backing tick near 3.97 s in the kit 020 demo).
     const opxy::i32 floor_w = opxy::i32(h.hop_q8 >> 9);
     if (wsum < floor_w) wsum = floor_w;
-    // Kit 008: the same rounded quotient, on magnitudes (unsigned divide).
-    const opxy::u32 uw = opxy::u32(wsum), half_w = uw >> 1;
-    return acc >= 0 ? opxy::i32((opxy::u32(acc) + half_w) / uw)
-                    : -opxy::i32((opxy::u32(-acc) + half_w) / uw);
+    return normalize_grains(acc, opxy::u32(wsum));
 }
 
 // About three quarters of the lead. The sum is clamped with the lead before
@@ -1072,12 +1080,7 @@ static void engine_render(Engine& e, const opxy::SampleView& view, const opxy::u
             wsum += w;
         }
         opxy::i32 wet = 0;
-        if (wsum > 0) {
-            // Kit 008: the same rounded quotient, on magnitudes (unsigned divide).
-            const opxy::u32 uw = opxy::u32(wsum), half_w = uw >> 1;
-            wet = acc >= 0 ? opxy::i32((opxy::u32(acc) + half_w) / uw)
-                           : -opxy::i32((opxy::u32(-acc) + half_w) / uw);
-        }
+        if (wsum > 0) wet = normalize_grains(acc, opxy::u32(wsum));
         if (wsum == 0) {
             if (!need_dry)
                 dry = read_linear(view.data, view.frames, view.channels, play_q8(e));
