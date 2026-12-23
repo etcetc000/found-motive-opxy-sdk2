@@ -1,6 +1,15 @@
 # Cloud
 
-A granular sampler for the OP-XY (sample engine 42; kit 009 used 41 on page 2), built with the Open-XY SDK by etcetc000. Since kit 010 it plays on the stock drum sampler page (page 7), the way Vocal Tune does, so all of its grain controls sit on the encoders. Record or load a sample onto a pad as for the stock drum sampler, then play the pad: up to sixteen grains at a time read the sample near a moving playhead, each shaped by a Hann window so grains fade in and out with no clicks. Spray scatters each grain's position, pitch and stereo place; Shimmer layers octaves, and Freeze stops the playhead to hold one moment as a cloud. Each pad keeps its own grain settings, and replacing a pad's sample keeps them.
+## SDK 2 migration
+
+Use SDK 2 with extraShiftPresses to reset a pad with Shift + encoder 4.
+Kit 056 used engine 243 on drum page 7. SDK 2 assigns the engine number.
+Keep your original project, samples and firmware. Check the build layout
+before opening a copy. If the assignments differ, create a new FM Cloud
+track and restore each sample and its settings. Check Freeze and both
+trim points on each pad before saving.
+
+A granular sampler for the OP-XY, built with the Open-XY SDK by etcetc000. Since kit 010 it plays on the stock drum sampler page (page 7), the way Vocal Tune does, so all of its grain controls sit on the encoders. Record or load a sample onto a pad as for the stock drum sampler, then play the pad: up to sixteen grains at a time read the sample near a moving playhead, each shaped by a Hann window so grains fade in and out with no clicks. Spray scatters each grain's position, pitch and stereo place; Shimmer layers octaves, and Freeze stops the playhead to hold one moment as a cloud. Each pad keeps its own grain settings, and replacing a pad's sample keeps them.
 
 ## Encoders (drum page, kit 013)
 
@@ -27,7 +36,7 @@ What the controls do:
 - Shimmer adds pitch layers. At 1 a quarter of the grains go up an octave. At 2 the grains split between the root, an octave up and an octave and a fifth up. At 3 they split between an octave down, the root and an octave up.
 - Freeze stops the playhead. When it is off, the playhead scans at a quarter of the source speed, so a sample stretches into a slowly evolving pad.
 
-Pitch and keys: the pad pitch (encoder 1), the track transpose and the octave of the key played set the grain read speed, as on Vocal Tune. The playhead speed does not change with pitch, so pitch and time stay separate. Voices are polyphonic: every key press is its own cloud. Page 7 is the stock drum page, which maps each key to its own pad (24 pads). A sample therefore plays only from its own pad, and other keys play other pads. The SDK only passes whole octaves of the played key (drum transpose), so a page 7 engine cannot play one recording chromatically across the keyboard. Engine 41 (the kit 009 page 2 Cloud) stays reserved and is not in the firmware, so there is no chromatic granular cloud in this kit. Engine 42 must stay on page 7, because padSettings (the saved grain settings per pad) and the drum encoders only exist there.
+Pitch and keys: the pad pitch (encoder 1), the track transpose and the octave of the key played set the grain read speed, as on Vocal Tune. The playhead speed does not change with pitch, so pitch and time stay separate. Voices are polyphonic: every key press is its own cloud. Page 7 is the stock drum page, which maps each key to its own pad (24 pads). A sample therefore plays only from its own pad, and other keys play other pads. The SDK only passes whole octaves of the played key (drum transpose), so a page 7 engine cannot play one recording chromatically across the keyboard. Do not use engine 41 to identify the older chromatic Cloud. SDK 2 can assign that number to another machine. FM Cloud must stay on page 7, because padSettings (the saved grain settings per pad) and the drum encoders only exist there.
 
 Reverse (Shift encoder 1, or a reverse parameter lock) plays every grain backwards and runs the playhead backwards through the window. In kit 009 on page 2, reverse only flipped the grains, so a scanning cloud still moved forward and sounded much the same.
 
@@ -35,7 +44,7 @@ Parameter locks and LFOs reach the drum page's live slots: pitch, start, end, pl
 
 Mono and stereo samples both work; a stereo sample is folded to mono per grain, then panned by Spray. Output is stereo.
 
-Screen: Cloud shows the stock drum sampler page (waveform, trim and the captions above). Sample engines cannot have a custom or animated screen in this SDK; a custom display page is only available to synths and players, so the animated grain view was not added.
+FM Cloud uses the stock drum sampler waveform, trim controls and captions.
 
 CPU (Blackfin simulator, tools/devsim/cloud.sh, one voice, 64-sample block, kit 013): 12,185 cycles worst with sparse grains, 42,062 worst at the defaults (about ten grains), and 59,084 worst with sixteen grains at full spray (the frozen 20 ms grain case). Host and simulator output hashes match (3443158469). Nine voices at the worst case stay under the 580,000-cycle block budget, and about thirteen at the defaults. All math is 32-bit integer. Per-sample work uses 16 by 16 multiplies, and divides run once per block or once per grain.
 

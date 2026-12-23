@@ -7,9 +7,9 @@
 // starts near it with optional position, pitch and pan spray. Integer math
 // only: 32-bit words, no float, no 64-bit helpers; divides run once per
 // block or once per grain, never per sample.
-#include <opxy/sample.hpp>
-#include <opxy/sample_engine.hpp>
-#include <opxy/q31.hpp>
+#include <opxy/sampling/SampleView.hpp>
+#include <opxy/sample_engine/SampleEngine.hpp>
+#include <opxy/math/Q31.hpp>
 #include "tables.hpp"
 
 namespace cloudpad {

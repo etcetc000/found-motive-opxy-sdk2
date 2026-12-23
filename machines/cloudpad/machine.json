@@ -1,12 +1,8 @@
 {
   "schema": 1,
-  "sdk": "1.2",
+  "sdk": "^2.0",
   "kind": "sample",
   "description": "Granular drum-page sampler: up to sixteen grains scan or freeze each pad's sample into a lush cloud, with position, size, density, spray, shimmer and reverse.",
-  "identity": {
-    "engine": 243,
-    "page": 7
-  },
   "presetDefaults": {
     "amp": {
       "attack": 0,
@@ -14,5 +10,6 @@
       "sustain": 32767,
       "release": 20000
     }
-  }
+  },
+  "base": "drumSampler"
 }
