@@ -2,6 +2,8 @@
 
 SDK 2 send effect on the stock FX page. It requests 352,800 bytes of scratch memory and the project clock. Kit 056 used effect 21. Check the assigned number in the build layout before loading an old project.
 
+On the stock FX page, select `tapelite`. Kit 056 showed `fm loop`. Keep a backup of the original project. If the effect number differs, open a copy, select the new effect and verify every saved control and automation lane before saving.
+
 Tape Loop always records the send into a full-rate ring of full 32-bit samples, 2 seconds long (352800 bytes, the buffer size Ping Pong runs on the device). A Size longer than about 1.7 seconds (for example 1 bar below about 140 BPM) is halved to fit. Kit 007 stored 16 bits per sample; at the quiet levels a device send carries, the loop came back as a few bit steps (silent or gritty) while the live path was clean. A pattern of 8 steps decides when it latches. Each step is one Size long. When a latched step starts, the last Size of audio is captured and repeats until an unlatched step lets the live send through again. This is the same idea as the rhythmic repeat on the OP-XY tape button 6, built as a send effect.
 
 Steps follow the song position while the sequencer plays, so latches land on the grid. When stopped, an internal clock at the current tempo (120 BPM if none) keeps the pattern running.

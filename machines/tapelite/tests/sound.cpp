@@ -55,6 +55,12 @@ double peak(const std::vector<double>& v, size_t from, size_t to) {
 }
 
 int main() {
+    // The original mixer clips symmetrically, including at the negative endpoint.
+    const opxy::i32 low = -kFull - 1;
+    check("positive overload", tapelite::saturate(kFull, kFull) == kFull);
+    check("negative overload", tapelite::saturate(low, low) == -kFull);
+    check("minimum input", tapelite::saturate(low, 0) == -kFull);
+    check("cancellation", tapelite::saturate(low, kFull) == -1);
     for (opxy::u32 i = 0; i < kCount; ++i) words[i] = static_cast<opxy::i32>(0x7fff7fffu ^ (i * 2654435761u));
     opxy::Transport stopped{1200u, 0u, false};
     tapelite::State state{};
