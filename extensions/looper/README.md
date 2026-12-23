@@ -18,7 +18,10 @@ four 8-bar loops can fit with undo. Four 16-bar loops can fit with less undo.
 Long takes at slower tempos can shorten when memory is tight. Reloading a set
 reserves space for the remaining recordings before it allocates undo.
 
-**Loaded 3, 1 no memory** means one recording stayed on the card. A later
+**loaded 3, no memory 4** means slot 4 stayed on the card. The numbers after
+**no memory** identify the affected slots. Loopview shows **saved** and
+**no RAM** for each of these slots. **no undo** means that the loop has
+no available undo or redo history. A later
 **saved 3, kept 1** retains that reference in the set. Avoid recording over
 the unloaded slot. Free sample memory and reload the project from another
 project to try again. If you record a replacement in that slot and save, the
