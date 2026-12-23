@@ -92,12 +92,12 @@ template <class F>
 inline void fill_to(F& frame, u32 a, u32 b, u32 mask, i32 X, i32 Y, i32 angle) {
     using namespace opxy::draw;
     if (angle < 1800) {
-        place(frame, a, X, Y, unit, 0, keep);
+        place(frame, a, X, Y, unit, 0, opxy::draw::Paint::keep);
         turn(frame, a, rotation(angle - 1800));
-        place(frame, mask, X, Y, unit, 0, keep);
+        place(frame, mask, X, Y, unit, 0, opxy::draw::Paint::keep);
     } else {
-        place(frame, a, X, Y, unit, 0, keep);
-        place(frame, b, X, Y, unit, 0, keep);
+        place(frame, a, X, Y, unit, 0, opxy::draw::Paint::keep);
+        place(frame, b, X, Y, unit, 0, opxy::draw::Paint::keep);
         turn(frame, b, rotation(angle - 1800));
     }
 }
@@ -117,18 +117,16 @@ inline void display_reset(DisplayState& state) {
     state.arrivals = state.gui_last = state.gui_still_q10 = state.source = 0;
 }
 
-inline void display(DisplayState& state, const opxy::draw::AudioInput& input, Frame& frame) {
+inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
     using namespace opxy::draw;
     using namespace detail;
     ++state.frames;
-    ++m::screen()[0];   // 004g: the looper's engine-page controls work while this screen draws
-    const u32 elapsed = static_cast<u32>(clamp(input.elapsed, 0, 1024));
-    if (input.audio_count) {
-        // audio_count counts snapshots, not words: all 16 words are carried.
+    const u32 elapsed = static_cast<u32>(clamp(input.elapsed(), 0, 1024));
+    if (input.audio.words.size() == m::snapshot_words) {
         bool changed = !state.seen;
         for (u32 i = 0; i < m::snapshot_words; ++i) {
-            if (state.words[i] != input.audio_words[i]) changed = true;
-            state.words[i] = input.audio_words[i];
+            if (state.words[i] != input.audio.words[i]) changed = true;
+            state.words[i] = input.audio.words[i];
         }
         if (changed) ++state.arrivals;
         state.seen = 1;
@@ -139,7 +137,7 @@ inline void display(DisplayState& state, const opxy::draw::AudioInput& input, Fr
     const bool fast = state.seen && state.words[0] && state.still_q10 < 1536u;
     // The card route's word 0 moves on every looper GUI tick while its file is fresh.
     const volatile u32* g = m::gui();
-    const u32 g0 = g[0];
+    const u32 g0 = g ? g[0] : 0;
     if (g0 != state.gui_last) { state.gui_last = g0; state.gui_still_q10 = 0; }
     else if (state.gui_still_q10 < 60u * 1024u) state.gui_still_q10 += elapsed;
     const bool card = !fast && g0 && state.gui_still_q10 < 1536u;
@@ -148,10 +146,10 @@ inline void display(DisplayState& state, const opxy::draw::AudioInput& input, Fr
     u32 w[m::words];
     for (u32 i = 0; i < m::words; ++i) w[i] = card ? g[i] : state.words[i];
     // 004g: what this frame draws, for the looper's engine-page popups.
-    {
-        volatile u32* s = m::screen();
+    if (volatile u32* s = m::screen()) {
         for (u32 i = 0; i < m::words; ++i) s[2 + i] = w[i];
         s[1] = live ? 1u : 0u;
+        ++s[0];
     }
     const u32 head = w[1];
     const bool playing = live && (head & 1u) != 0;
@@ -179,37 +177,37 @@ inline void display(DisplayState& state, const opxy::draw::AudioInput& input, Fr
         // overdub's written part, thicker, fills under the full band up to the playhead.
         if (kind == kDub) fill_to(frame, first + L::thick_a, first + L::thick_b, first + L::mask, X, Y, angle);
         if (kind == kPlay || kind == kStop || kind == kDub)
-            for (u32 k = 0; k < L::band_arcs; ++k) place(frame, first + L::band + k, X, Y, unit, 0, keep);
+            for (u32 k = 0; k < L::band_arcs; ++k) place(frame, first + L::band + k, X, Y, unit, 0, opxy::draw::Paint::keep);
         if (kind == kRec) fill_to(frame, first + L::band_a, first + L::band_b, first + L::mask, X, Y, angle);
         // The outline.
         if (kind == kEmpty)
-            for (u32 k = 0; k < L::empty_dashes; ++k) place(frame, first + L::empty_dash + k, X, Y, unit, 0, keep);
+            for (u32 k = 0; k < L::empty_dashes; ++k) place(frame, first + L::empty_dash + k, X, Y, unit, 0, opxy::draw::Paint::keep);
         if (kind == kArmed && blink_on)
-            for (u32 k = 0; k < L::armed_dashes; ++k) place(frame, first + L::armed_dash + k, X, Y, unit, 0, keep);
+            for (u32 k = 0; k < L::armed_dashes; ++k) place(frame, first + L::armed_dash + k, X, Y, unit, 0, opxy::draw::Paint::keep);
         if (kind == kMuted)
-            for (u32 k = 0; k < L::muted_dashes; ++k) place(frame, first + L::muted_dash + k, X, Y, unit, 0, keep);
+            for (u32 k = 0; k < L::muted_dashes; ++k) place(frame, first + L::muted_dash + k, X, Y, unit, 0, opxy::draw::Paint::keep);
         if (kind == kRec)
-            for (u32 k = 0; k < L::thin_arcs; ++k) place(frame, first + L::thin + k, X, Y, unit, 0, keep);
+            for (u32 k = 0; k < L::thin_arcs; ++k) place(frame, first + L::thin + k, X, Y, unit, 0, opxy::draw::Paint::keep);
         // Bar ticks outside the ring, one per bar of the loop (or of the take).
         if (kind != kEmpty) {
             u32 n = kind == kArmed || kind == kRec ? armed_bars : loop_bars;
             if (n > L::ticks) n = L::ticks;
             for (u32 k = 0; k < n; ++k) {
-                place(frame, first + L::tick + k, X, Y, unit, 0, keep);
+                place(frame, first + L::tick + k, X, Y, unit, 0, opxy::draw::Paint::keep);
                 turn(frame, first + L::tick + k, rotation(static_cast<i32>(3600u * k / n)));
             }
         }
         // The symbol in the middle.
         switch (kind) {
-        case kArmed: place(frame, first + L::armed_ring, X, Y, unit, 0, keep); break;
-        case kRec: place(frame, first + L::dot, X, Y, unit, 0, keep); break;
-        case kPlay: place(frame, first + L::triangle, reverse ? X - unit : X + unit, Y, unit, 0, keep); break;
-        case kStop: place(frame, first + L::square, X, Y, unit, 0, keep); break;
+        case kArmed: place(frame, first + L::armed_ring, X, Y, unit, 0, opxy::draw::Paint::keep); break;
+        case kRec: place(frame, first + L::dot, X, Y, unit, 0, opxy::draw::Paint::keep); break;
+        case kPlay: place(frame, first + L::triangle, reverse ? X - unit : X + unit, Y, unit, 0, opxy::draw::Paint::keep); break;
+        case kStop: place(frame, first + L::square, X, Y, unit, 0, opxy::draw::Paint::keep); break;
         case kDub:
-            place(frame, first + L::dot, reverse ? X + 9 * unit : X - 9 * unit, Y, unit * 7 / 11, 0, keep);
-            place(frame, first + L::triangle, reverse ? X - 11 * unit : X + 11 * unit, Y, unit * 7 / 10, 0, keep);
+            place(frame, first + L::dot, reverse ? X + 9 * unit : X - 9 * unit, Y, unit * 7 / 11, 0, opxy::draw::Paint::keep);
+            place(frame, first + L::triangle, reverse ? X - 11 * unit : X + 11 * unit, Y, unit * 7 / 10, 0, opxy::draw::Paint::keep);
             break;
-        case kMuted: place(frame, first + L::cross, X, Y, unit, 0, keep); break;
+        case kMuted: place(frame, first + L::cross, X, Y, unit, 0, opxy::draw::Paint::keep); break;
         default: break;
         }
         if (kind == kPlay || kind == kDub) turn(frame, first + L::triangle, rotation(reverse ? 1800 : 0));
@@ -217,8 +215,8 @@ inline void display(DisplayState& state, const opxy::draw::AudioInput& input, Fr
         if (kind == kRec || kind == kPlay || kind == kDub || kind == kStop || kind == kMuted) {
             const i32 radius = kind == kMuted ? 40 : 39;
             const i32 hx = X + at_x(radius, angle), hy = Y + at_y(radius, angle);
-            place(frame, first + L::halo, hx, hy, unit, 0, keep);
-            place(frame, first + L::head, hx, hy, unit, kind == kMuted ? 1u : 0u, fill_and_stroke);
+            place(frame, first + L::halo, hx, hy, unit, 0, opxy::draw::Paint::keep);
+            place(frame, first + L::head, hx, hy, unit, kind == kMuted ? 1u : 0u, opxy::draw::Paint::fill_and_stroke);
         }
         // Labels: "1 play" and "2/4" (or "next 2") under the ring.
         char label[text_capacity], bar_text[text_capacity];
@@ -244,7 +242,7 @@ inline void display(DisplayState& state, const opxy::draw::AudioInput& input, Fr
         }
     }
     // The selected loop's marker under its labels.
-    if (live) place(frame, L::marker, (L::ring_x0 + L::ring_dx * static_cast<i32>(selected)) * unit, 205 * unit, unit, 0, keep);
+    if (live) place(frame, L::marker, (L::ring_x0 + L::ring_dx * static_cast<i32>(selected)) * unit, 205 * unit, unit, 0, opxy::draw::Paint::keep);
     else hide(frame, L::marker);
     // 004g: the 004d diagnostics (data, stage, looper, card, link) are hidden now
     // both links are proven; only "no link" shows, when neither route brings state.

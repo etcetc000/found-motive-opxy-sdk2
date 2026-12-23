@@ -1,6 +1,7 @@
 #pragma once
-#include <opxy/audio_transport.hpp>
-#include <opxy/looper_mirror.hpp>
+#include <opxy/ui/AudioTransport.hpp>
+#include <opxy/ui/MachineScreen.hpp>
+#include "mirror.hpp"
 #include "layout.h"
 
 namespace loopview {

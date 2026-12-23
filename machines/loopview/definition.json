@@ -1,21 +1,117 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "loopview",
   "name": "Looper",
   "parameters": [
-    {"id":"loop","label":"Loop","default":0,"mapping":{"kind":"linear","minimum":0,"maximum":1},"display":"percent"},
-    {"id":"state","label":"State","default":0,"mapping":{"kind":"linear","minimum":0,"maximum":1},"display":"percent"},
-    {"id":"bar","label":"Bar","default":0,"mapping":{"kind":"linear","minimum":0,"maximum":1},"display":"percent"},
-    {"id":"transport","label":"Seq","default":0,"mapping":{"kind":"linear","minimum":0,"maximum":1},"display":"percent"}
+    {
+      "id": "loop",
+      "label": "Loop",
+      "default": 0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 0,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "state",
+      "label": "State",
+      "default": 0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 1,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "bar",
+      "label": "Bar",
+      "default": 0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 2,
+      "unit": "none",
+      "caption": "stock00to99"
+    },
+    {
+      "id": "transport",
+      "label": "Seq",
+      "default": 0,
+      "mapping": {
+        "kind": "linear",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "slot": 3,
+      "unit": "none",
+      "caption": "stock00to99"
+    }
   ],
   "presets": {
-    "Looper":{"loop":0,"state":0,"bar":0,"transport":0}
+    "Looper": {
+      "loop": 0,
+      "state": 0,
+      "bar": 0,
+      "transport": 0
+    }
   },
   "resources": {
-    "voiceBytes":4,"voiceAlignment":4,"voiceCapacity":1,"sharedBytes":0,
-    "outputPeakQ31":1073741824,
-    "trackStage":{"stateBytes":4,"stateAlignment":4,"tailFrames":"unbounded","audio":1},
-    "display":{"stateBytes":104,"stateAlignment":4,"paths":0,"points":0,"nodes":305,"texts":11,"palette":2,
-               "audioTransport":1,"audioWords":16,"audioMode":0}
+    "voiceBytes": 4,
+    "voiceAlignment": 4,
+    "voiceCapacity": 1,
+    "sharedBytes": 0,
+    "outputPeakQ31": 1073741824,
+    "trackStage": {
+      "stateBytes": 4,
+      "stateAlignment": 4,
+      "tailFrames": "unbounded",
+      "audio": 1
+    },
+    "display": {
+      "stateBytes": 104,
+      "stateAlignment": 4,
+      "paths": 0,
+      "points": 0,
+      "nodes": 305,
+      "texts": 11,
+      "palette": 2,
+      "audioTransport": 1,
+      "audioWords": 16,
+      "audioMode": 0
+    }
+  },
+  "savedOrder": {
+    "parameters": [
+      [
+        "loop",
+        false,
+        []
+      ],
+      [
+        "state",
+        false,
+        []
+      ],
+      [
+        "bar",
+        false,
+        []
+      ],
+      [
+        "transport",
+        false,
+        []
+      ]
+    ],
+    "shift": []
   }
 }

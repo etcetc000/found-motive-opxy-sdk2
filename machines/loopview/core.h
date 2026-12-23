@@ -1,6 +1,6 @@
 #pragma once
-#include <opxy/audio.hpp>
-#include <opxy/telemetry.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
+#include <opxy/ui/AudioSnapshot.hpp>
 
 namespace loopview {
 struct Voice { opxy::u32 unused; };

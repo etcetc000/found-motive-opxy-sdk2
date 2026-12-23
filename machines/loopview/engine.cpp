@@ -1,10 +1,10 @@
 // Looper screen (Found Motive, private test 004a, 004d diagnostics). Makes no sound. Its track stage
 // runs every block on the track holding it (tailFrames "unbounded"), even with no
-// notes, and copies the Aux 5 looper's state mirror (opxy/looper_mirror.hpp, written
+// notes, and copies the Aux 5 looper's state mirror (mirror.hpp, written
 // by the looper extension on this same audio board) to the machine's audio snapshot
 // words, which the SDK carries to the screen board (docs/display.md, Audio snapshots).
 #include "core.h"
-#include <opxy/looper_mirror.hpp>
+#include "mirror.hpp"
 
 namespace loopview {
 inline void initialize(Voice& voice, Shared&, opxy::u32) { voice.unused = 0; }
@@ -24,7 +24,7 @@ inline void track_reset(TrackState& state, Shared&, opxy::u32) { state.unused = 
 inline void track_process(TrackState& state, Shared&, opxy::u32, opxy::Output,
                           opxy::Parameters, opxy::u32, const opxy::AudioContext& audio) {
     const volatile opxy::u32* w = opxy::looper_mirror::mirror();
-    for (opxy::u32 i = 0; i < opxy::looper_mirror::words; ++i) audio.publish_word(i, w[i]);
+    for (opxy::u32 i = 0; i < opxy::looper_mirror::words; ++i) audio.publish_word(i, w ? w[i] : 0);
     state.unused += 1u;
     if (!state.unused) state.unused = 1u;
     audio.publish_word(opxy::looper_mirror::words, state.unused);
