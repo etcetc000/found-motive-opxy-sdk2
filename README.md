@@ -61,6 +61,8 @@ And one extension in `extensions/`:
 
 ## High CPU
 
+See the [hardware measurements and catalog CPU records](profiles/v0.56.0-sdk2.1/README.md).
+
 The SDK recommends at most 3.5% of the audio block budget per voice or
 callback, for both the mean and the peak. The integrated SDK 2 build
 exceeded that recommendation on an OP-XY in these tests.
