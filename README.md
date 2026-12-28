@@ -10,8 +10,25 @@ running OS 1.2.1. That test does not qualify the ports. Kit 056 is installed wit
 web builder at https://foundmotive.com. The builder and all firmware stay outside this
 repository.
 
-Status: v0.56.0, shared for review by the open-xy maintainer. Not yet submitted to the
-open-xy catalog. See `catalog-drafts/`.
+## SDK 2 catalog source
+
+This repository preserves Kieran Walter Sundaram's work and the Open-XY
+SDK 2 ports. See [credits](CREDITS.md) for the contributors, sample sources
+and licenses. The tag [v0.56.0-sdk2.1](https://github.com/etcetc000/found-motive-opxy-sdk2/tree/v0.56.0-sdk2.1) identifies
+the source measured on the OP-XY. The original Kit 056 planning files in
+`catalog-drafts/` do not identify the SDK 2 release.
+
+- FM Choir, Phase, Piano, Scale Chord, FM Tape and FM Loop build with
+  Open-XY SDK 2 on staging.
+- Electric, Groove Kit, Guitar, Shaker and Upright require the synth
+  project clock and its XYMod adapter.
+- Conductor requires support for sustained controller notes. CloudPad
+  and VocalTune require the matching drum controls. VocalTune also needs
+  the sample analysis worker.
+- Loopview requires the matching Looper extension and its SDK services.
+
+Check the [Open-XY catalog](https://github.com/etcetc000/open-xy/tree/staging/catalog)
+for availability. A reserved ID does not make a machine installable.
 
 ## Machines
 
